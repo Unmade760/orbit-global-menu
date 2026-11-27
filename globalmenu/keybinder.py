@@ -10,7 +10,7 @@ from dbus.mainloop.glib import DBusGMainLoop
 
 from globalmenu.command import default_hud_menu, rofi_hud_menu, global_hud_menu
 from globalmenu.utils.global_keybinder import Keybinder
-from globalmenu.utils.menu import DbusMenu
+from globalmenu.utils.search_menu import SearchableDbusMenu as DbusMenu
 from globalmenu.utils.service import MyService
 
 # gnome grabs alt space and super space itself

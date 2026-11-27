@@ -11,6 +11,7 @@ import {AppNameMenu} from './appNameMenu.js';
 import {createManager as createAppearanceManager} from './appearance.js';
 import {DaemonManager} from './daemon.js';
 import {FallbackMenu} from './fallbackMenu.js';
+import {MenuSearch} from './menuSearch.js';
 import {NativeMenu, hasBarMenus} from './nativeMenu.js';
 import {ShortcutMenu} from './shortcutMenu.js';
 import {ShortcutStore} from './shortcutStore.js';
@@ -46,7 +47,7 @@ class MenuTreeCache {
 }
 
 class MenuBar {
-	constructor(fallbackMenu, uuid, store, settings) {
+	constructor(fallbackMenu, uuid, store, settings, onSearchInvalidated) {
 		this._winTracker = Shell.WindowTracker.get_default();
 		this._fallback = fallbackMenu ?? null;
 		this._store = store;
@@ -54,18 +55,33 @@ class MenuBar {
 		this._shortcutMapping = null;
 		this._cache = new MenuTreeCache();
 		// drop trees whose request id is stale
-		this._request = 0;
+		this._request = null;
 		this._requestApp = null;
+		this._searchTree = null;
+		this._searchVersion = 0;
+		this._onSearchInvalidated = onSearchInvalidated;
 
 		this._proxy = new DaemonProxy({
-			onMenuTree: (items, request) => {
-				if (request !== undefined && request !== String(this._request))
+			onMenuTree: (items, request, owner, json) => {
+				if (request !== undefined && request !== this._request)
 					return;
+				if (this._request && request === this._request &&
+					this._requestedFocus === global.display.focus_window && json !== this._searchTree?.json) {
+					this._searchTree = {items, owner, json};
+					this._invalidateSearch();
+				}
 				if (items.length > 0)
 					this._cache.store(this._requestApp, items);
 				this.setMenuTree(items);
 			},
-			onDaemonAppeared: () => this.refresh(),
+			onOwnerChanged: owner => {
+				if (owner) {
+					this.refresh();
+				} else {
+					this._searchTree = null;
+					this._invalidateSearch();
+				}
+			},
 		});
 		this._appName = new AppNameMenu(uuid, settings);
 		this._native = new NativeMenu(this._proxy, uuid, source => {
@@ -76,11 +92,23 @@ class MenuBar {
 
 		this._shellHandlers = [
 			[global.display, global.display.connect('notify::focus-window', () => this.refresh())],
-			[Main.overview, Main.overview.connect('showing', () => this._closeAllMenus())],
+			[Main.overview, Main.overview.connect('showing', () => {
+				this._invalidateSearch();
+				this._closeAllMenus();
+			})],
+			[Main.sessionMode, Main.sessionMode.connect('updated', () => this._invalidateSearch())],
+			[global.stage, global.stage.connect('notify::is-grabbed', () => {
+				if (global.stage.is_grabbed)
+					this._searchVersion++;
+			})],
 			// at shell shutdown the panel dies before windows close
 			// so run first
 			[Main.panel, Main.panel.connect('destroy', () => this._disconnectInputs())],
 		];
+		if (Main.screenShield) {
+			const shield = Main.screenShield;
+			this._shellHandlers.push([shield, shield.connect('locked-changed', () => this._invalidateSearch())]);
+		}
 
 		this.refresh();
 	}
@@ -100,15 +128,48 @@ class MenuBar {
 		this._syncMenuVisibility(nativeBar || this._shortcuts.hasMenus());
 	}
 
+	searchMenus() {
+		const focus = this._requestedFocus;
+		if (this._blank || !focus || focus !== global.display.focus_window ||
+			this._winTracker.get_window_app(focus) !== this._searchApp ||
+			Main.sessionMode.isLocked || Main.screenShield?.locked)
+			return [];
+		const version = this._searchVersion;
+		const owner = this._proxy.nameOwner;
+		const canActivate = () => version === this._searchVersion &&
+			focus === global.display.focus_window && owner === this._proxy.nameOwner &&
+			this._winTracker.get_window_app(focus) === this._searchApp &&
+			Main.actionMode === Shell.ActionMode.NORMAL && !Main.sessionMode.isLocked &&
+			!Main.screenShield?.locked && !global.stage.is_grabbed;
+		const request = this._request;
+		const tree = owner && this._searchTree?.owner === owner ? this._searchTree.items : [];
+		const appName = this._searchApp?.get_name() ?? '';
+		const native = this._native.searchMenus(tree, appName, key => {
+			if (canActivate())
+				this._proxy.ActivateSearchItem(owner, request, key);
+		});
+		const mapping = hasBarMenus(tree) ? null : this._shortcutMapping;
+		return [...native, ...this._shortcuts.searchMenus(mapping, canActivate)];
+	}
+
+	_invalidateSearch() {
+		this._searchVersion++;
+		this._onSearchInvalidated?.();
+	}
+
 	refresh() {
+		this._request = null;
+		this._requestedFocus = global.display.focus_window;
+		this._searchTree = null;
+		this._invalidateSearch();
 		this._shortcutMapping = null;
 		this._blank = false;
 
 		const focusApp = this._winTracker.focus_app;
+		this._searchApp = focusApp;
 		this._appName.setApp(focusApp);
 		const win = focusApp ? this._menuWindow(focusApp) : null;
 		if (!win) {
-			this._request++;
 			this._fallback?.setBlank(false);
 			this._showNothing();
 			return;
@@ -140,9 +201,9 @@ class MenuBar {
 			this._showNothing();
 		}
 
-		this._request++;
+		this._request = GLib.uuid_string_random();
 		this._requestApp = appId;
-		this._proxy.WindowSwitched({...this._windowData(win), request: String(this._request)});
+		this._proxy.WindowSwitched({...this._windowData(win), request: this._request});
 	}
 
 	destroy() {
@@ -161,6 +222,10 @@ class MenuBar {
 	}
 
 	_disconnectInputs() {
+		this._invalidateSearch();
+		this._onSearchInvalidated = null;
+		this._requestedFocus = null;
+		this._searchTree = null;
 		for (const [source, id] of this._shellHandlers)
 			source.disconnect(id);
 		this._shellHandlers = [];
@@ -288,9 +353,9 @@ const DAEMON_GONE_ERRORS = [
 ];
 
 class DaemonProxy {
-	constructor({onMenuTree, onDaemonAppeared}) {
+	constructor({onMenuTree, onOwnerChanged}) {
 		this._onMenuTree = onMenuTree;
-		this._onDaemonAppeared = onDaemonAppeared;
+		this._onOwnerChanged = onOwnerChanged;
 		this._signalIds = [];
 		this._ownerChangedId = 0;
 		this._currentWindow = null;
@@ -306,6 +371,23 @@ class DaemonProxy {
 
 	ActivateMenuItem(itemPath) {
 		this._call('ActivateMenuItem', itemPath);
+	}
+
+	get nameOwner() {
+		return this._proxy?.g_name_owner ?? null;
+	}
+
+	ActivateSearchItem(owner, request, itemPath) {
+		Gio.DBus.session.call(owner, BUS_PATH, BUS_NAME, 'ActivateSearchItem',
+			new GLib.Variant('(ss)', [request, itemPath]), null, Gio.DBusCallFlags.NONE, -1,
+			this._cancellable, (connection, result) => {
+				try {
+					connection.call_finish(result);
+				} catch (error) {
+					if (!this._cancellable.is_cancelled())
+						this._reportCallError('ActivateSearchItem', error);
+				}
+			});
 	}
 
 	RequestMenuTree() {
@@ -329,9 +411,14 @@ class DaemonProxy {
 		if (!this._proxy.g_name_owner)
 			return;
 		this._proxy[`${method}Remote`](...args, (result, error) => {
-			if (error && !DAEMON_GONE_ERRORS.some(code => error.matches(Gio.DBusError, code)))
-				console.warn(`[global-menu] ${method} failed: ${error.message}`);
+			if (error)
+				this._reportCallError(method, error);
 		});
+	}
+
+	_reportCallError(method, error) {
+		if (!DAEMON_GONE_ERRORS.some(code => error.matches(Gio.DBusError, code)))
+			console.warn(`[global-menu] ${method} failed: ${error.message}`);
 	}
 
 	_onProxyReady(error) {
@@ -346,30 +433,36 @@ class DaemonProxy {
 
 		this._signalIds.push(
 			this._proxy.connectSignal('MenuTreeRequest', (proxy, nameOwner, [request]) => {
-				this._treeRequest = request;
+				if (nameOwner === this.nameOwner)
+					this._treeRequest = request;
 			}),
 			this._proxy.connectSignal('SendMenuTree', this._onSendMenuTree.bind(this)),
 			this._proxy.connectSignal('RequestWindowActionsSignal', this._onRequestWindowActions.bind(this)),
 			this._proxy.connectSignal('ActivateWindowActionSignal', this._onActivateWindowAction.bind(this))
 		);
 		this._ownerChangedId = this._proxy.connect('notify::g-name-owner', () => {
-			if (this._proxy.g_name_owner)
-				this._onDaemonAppeared();
+			this._treeRequest = undefined;
+			this._onOwnerChanged(this.nameOwner);
 		});
-		if (this._proxy.g_name_owner)
-			this._onDaemonAppeared();
+		if (this.nameOwner)
+			this._onOwnerChanged(this.nameOwner);
 	}
 
-	_onSendMenuTree(proxy, nameOwner, args) {
+	_onSendMenuTree(proxy, nameOwner, [json]) {
+		if (nameOwner !== this.nameOwner)
+			return;
 		let items = [];
 		try {
-			items = JSON.parse(args[0]);
+			items = JSON.parse(json);
+			if (!Array.isArray(items))
+				throw new Error('expected an array');
 		} catch (e) {
 			console.warn(`[global-menu] daemon sent an unreadable menu tree: ${e.message}`);
+			items = [];
 		}
 		const request = this._treeRequest;
 		this._treeRequest = undefined;
-		this._onMenuTree(items, request);
+		this._onMenuTree(items, request, nameOwner, json);
 	}
 
 	_onRequestWindowActions() {
@@ -401,8 +494,13 @@ export default class GlobalMenuExtension extends Extension {
 
 		this._fallback = this._settings.get_boolean('enable-fallback-menu')
 			? new FallbackMenu(this.uuid) : null;
-		this._menubar = new MenuBar(this._fallback, this.uuid, this._store, this._settings);
+		this._menubar = new MenuBar(this._fallback, this.uuid, this._store, this._settings,
+			() => this._search?.close());
 		this._appearance = createAppearanceManager(this._settings);
+		const action = Main.wm.addKeybinding('search-menus-key', this._settings,
+			Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, Shell.ActionMode.NORMAL,
+			() => this._search?.toggle());
+		this._search = new MenuSearch(() => this._menubar.searchMenus(), action);
 
 		this._watch('enable-fallback-menu', () => this._toggleFallback());
 		this._watch('shortcuts-revision', () => this._reloadStore());
@@ -414,6 +512,9 @@ export default class GlobalMenuExtension extends Extension {
 
 	disable() {
 		this._settings.disconnectObject(this);
+		Main.wm.removeKeybinding('search-menus-key');
+		this._search?.destroy();
+		this._search = null;
 		cancelPendingActions();
 		KeySynth.cancelPendingShortcuts();
 		// appearance manager goes first so blur my shell

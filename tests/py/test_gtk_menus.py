@@ -10,12 +10,16 @@ import json
 
 import dbus
 import pytest
+from gi.repository import GLib
 
 from fakes import (FakeSession, FakeWindow, GTK_APP_MENU_PROPS, GTK_BUS, GTK_PROPS, gtk_item,
 	gtk_describe, install_gtk_app, no_registrar, pump)
 
+from globalmenu.menu_model.menu_item import DbusAppMenuItem
 from globalmenu.menu_model.menu_model import CLIENT_TIMEOUT, MenuModel
+from globalmenu.treelib import Tree
 from globalmenu.utils.menu import DbusMenu
+from globalmenu.utils.search_menu import SearchableDbusMenu
 from globalmenu.utils.service import MyService
 
 
@@ -471,6 +475,60 @@ def test_a_tree_carries_the_request_of_the_window_it_was_built_for():
 	menu._menu_model._update_menus()
 	menu._send_tree()
 	assert requests == ['7']
+
+
+def test_search_tree_marks_empty_submenus_placeholders_and_actions():
+	_, model = load({
+		(0, 0): [gtk_item(label='_File', submenu=(1, 0))],
+		(1, 0): [
+			gtk_item(label='Empty', submenu=(1, 1)),
+			gtk_item(label='Placeholder'),
+			gtk_item(label='_New', action='app.new'),
+		],
+	}, ACTIONS)
+	menu = SearchableDbusMenu.__new__(SearchableDbusMenu)
+	tree = model.tree
+	file = menu._children_list(tree, tree[tree.root])[0]
+	assert (file['submenu'], file['action']) == (True, False)
+	assert [(node['label'], node['submenu'], node['action']) for node in file['children']] == [
+		('Empty', True, False), ('Placeholder', False, False), ('_New', False, True),
+	]
+
+
+def test_search_tree_marks_unloaded_dbusmenu_submenus():
+	tree = Tree()
+	tree.create_node('Root', 'root')
+	tree.create_node('Menu', 'menu', 'root', data=DbusAppMenuItem((1, {'label': 'Menu', 'children-display': 'submenu'}, [])))
+	tree.create_node('Command', 'command', 'root', data=DbusAppMenuItem((2, {'label': 'Command'}, [])))
+	menu = SearchableDbusMenu.__new__(SearchableDbusMenu)
+	assert [(node['submenu'], node['action']) for node in menu._children_list(tree, tree['root'])] == [
+		(True, False), (False, True),
+	]
+
+
+def test_search_activation_requires_the_window_request_and_enabled_ancestors(app, monkeypatch):
+	session, model = app
+	menu = SearchableDbusMenu.__new__(SearchableDbusMenu)
+	menu.session = session
+	menu.window = FakeWindow(dict(GTK_PROPS, _REQUEST='current'))
+	menu._menu_model = model
+	menu._listen_menu_tree_signals()
+	monkeypatch.setattr(GLib, 'timeout_add', lambda *_args: None)
+
+	def activate(request, key):
+		session.emit(MyService.BUS_NAME, MyService.BUS_PATH, None, 'ActivateSearchItemSignal', request, key)
+
+	key = find(json_tree(model), '_File', '_New')['key']
+	activate('previous', key)
+	activate('current', '_File')
+	activate('current', find(json_tree(model), '_File', '_Open')['key'])
+	root = next(node for node in model.tree.children(model.tree.root) if node.tag == '_File')
+	root.data.enabled = False
+	activate('current', key)
+	assert not session.calls_to('Activate')
+	root.data.enabled = True
+	activate('current', key)
+	assert [call[4][0] for call in session.calls_to('Activate')] == ['new']
 
 
 def test_changes_are_pushed_once_and_only_when_the_tree_differs():

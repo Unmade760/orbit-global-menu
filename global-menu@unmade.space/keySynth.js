@@ -25,6 +25,7 @@ const CHORD_GAP_US = 1000;
 const AFTER_MENU_DELAY_MS = 100;
 
 const pendingSends = new Set();
+const always = () => true;
 
 export function sendShortcut(accel) {
 	const chords = parseAccelerator(accel);
@@ -41,10 +42,11 @@ export function sendShortcut(accel) {
 	return true;
 }
 
-export function sendShortcutAfterMenu(accel) {
+export function sendShortcutAfterMenu(accel, canActivate = always) {
 	const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, AFTER_MENU_DELAY_MS, () => {
 		pendingSends.delete(id);
-		sendShortcut(accel);
+		if (canActivate())
+			sendShortcut(accel);
 		return GLib.SOURCE_REMOVE;
 	});
 	pendingSends.add(id);
@@ -52,13 +54,13 @@ export function sendShortcutAfterMenu(accel) {
 
 // the shortcut stands in when the window has no gtk action bus
 // or the app refuses the action
-function activateAction(action, target, shortcut) {
+function activateAction(action, target, shortcut, canActivate) {
 	const win = global.display.get_focus_window();
 	const bus = win?.gtk_unique_bus_name;
 	const path = win?.gtk_application_object_path;
 	const fallback = reason => {
 		logDebug(`Action ${action} failed: ${reason}`);
-		if (shortcut)
+		if (shortcut && canActivate())
 			sendShortcut(shortcut);
 	};
 	if (!bus || !path) {
@@ -77,10 +79,11 @@ function activateAction(action, target, shortcut) {
 		});
 }
 
-export function activateActionAfterMenu(action, target, shortcut) {
+export function activateActionAfterMenu(action, target, shortcut, canActivate = always) {
 	const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, AFTER_MENU_DELAY_MS, () => {
 		pendingSends.delete(id);
-		activateAction(action, target, shortcut);
+		if (canActivate())
+			activateAction(action, target, shortcut, canActivate);
 		return GLib.SOURCE_REMOVE;
 	});
 	pendingSends.add(id);

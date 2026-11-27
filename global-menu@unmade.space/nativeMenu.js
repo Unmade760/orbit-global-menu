@@ -69,6 +69,19 @@ export class NativeMenu {
 		return this._appMenuSource;
 	}
 
+	searchMenus(nodes, appName, activate) {
+		const menus = this._toSpecs(nodes.filter(n => !n.appMenu), activate);
+		const appNode = nodes.find(n => n.appMenu);
+		if (appNode) {
+			menus.unshift({
+				label: appName,
+				enabled: appNode.enabled !== false,
+				children: this._toSpecs(appNode.children ?? [], activate),
+			});
+		}
+		return menus;
+	}
+
 	clear() {
 		this._shownJson = null;
 		this._pendingNodes = null;
@@ -119,7 +132,7 @@ export class NativeMenu {
 		this._onMenusChanged?.(source);
 	}
 
-	_toSpecs(nodes) {
+	_toSpecs(nodes, activate = null) {
 		const specs = [];
 		for (const node of nodes) {
 			if (node.separator) {
@@ -133,10 +146,12 @@ export class NativeMenu {
 				accel: node.accel,
 				ornament: toOrnament(node.toggleType, node.toggleState),
 			};
-			if (node.children)
-				spec.children = this._toSpecs(node.children);
-			else if (node.key)
-				spec.onActivate = () => this._proxy.ActivateMenuItem(node.key);
+			if (node.submenu || node.children)
+				spec.children = this._toSpecs(node.children ?? [], activate);
+			else if (node.key && (activate ? node.action === true : node.action !== false))
+				spec.onActivate = () => activate ? activate(node.key) : this._proxy.ActivateMenuItem(node.key);
+			else if (node.action === false)
+				spec.enabled = false;
 			specs.push(spec);
 		}
 		return specs;

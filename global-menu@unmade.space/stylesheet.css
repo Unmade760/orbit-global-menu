@@ -21,3 +21,19 @@
 .global-menu-accels-held .global-menu-accel {
 	color: transparent;
 }
+
+.global-menu-search {
+	width: 36em;
+	min-width: 0;
+	padding: 8px;
+	spacing: 6px;
+}
+
+.global-menu-search-path,
+.global-menu-search-hint {
+	font-size: 0.85em;
+}
+
+.global-menu-search-hint {
+	padding: 6px 12px;
+}

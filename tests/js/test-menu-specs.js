@@ -40,6 +40,7 @@ const stubs = {
 };
 const {ShortcutMenu} = await importWithStubs('shortcutMenu.js', stubs);
 const {NativeMenu, hasBarMenus} = await importWithStubs('nativeMenu.js', stubs);
+const {buildIndex, search} = await importWithStubs('searchIndex.js');
 
 function reset() {
     globalThis.gmTest = {buttons: [], added: []};
@@ -192,6 +193,44 @@ test('NativeMenu: a node accel becomes the spec accel, at any depth', () => {
     assert.equal(specs[0].accel, '<Primary>s');
     assert.equal(specs[1].accel, '');
     assert.equal(specs[2].children[0].accel, '<Control><Shift>Delete');
+});
+
+test('NativeMenu search decodes exported mnemonics once and requires explicit action metadata', () => {
+    const tree = [
+        {label: '_File____Data', children: [
+            {label: '_Save__As', action: true, key: 'save-key', accel: '<Ctrl>s'},
+            {label: 'Empty', submenu: true, action: true, key: 'empty-key'},
+            {label: 'Placeholder', action: false, key: 'placeholder-key'},
+            {label: 'Legacy unknown', key: 'legacy-key'},
+        ]},
+        {label: '_Disabled', enabled: false, children: [
+            {label: 'Hidden', action: true, key: 'hidden-key'},
+        ]},
+        {appMenu: true, children: [{label: '_About', action: true, key: 'about-key'}]},
+    ];
+    const proxy = makeProxy();
+    const called = [];
+    const native = new NativeMenu(proxy, 'uuid');
+    const entries = buildIndex(native.searchMenus(tree, 'App__Name', key => called.push(key)));
+    assert.deepEqual(entries.map(entry => [entry.path, entry.label]),
+        [[['App__Name'], 'About'], [['File__Data'], 'Save_As']]);
+    assert.deepEqual(search(entries, 'file_data'), []);
+    const [save] = search(entries, 'file__data save_as');
+    assert.equal(save.accel, '<Ctrl>s');
+    save.onActivate();
+    assert.deepEqual(called, ['save-key']);
+    assert.deepEqual(proxy.calls, []);
+    tree[2].enabled = false;
+    assert.deepEqual(buildIndex(native.searchMenus(tree, 'App__Name', () => {})).map(entry => entry.label),
+        ['Save_As']);
+});
+
+test('ShortcutMenu search keeps literal labels in the mapping', () => {
+    const menu = new ShortcutMenu('uuid');
+    const mapping = {menus: [{label: 'File__Tools', items: [{label: 'Open_Recent', shortcut: '<Ctrl>o'}]}]};
+    const entries = buildIndex(menu.searchMenus(mapping, () => true));
+    assert.deepEqual(search(entries, 'file__tools open_recent').map(entry => entry.label), ['Open_Recent']);
+    assert.deepEqual(search(entries, 'file_tools'), []);
 });
 
 test('NativeMenu: a top-level app menu node gets no bar button', () => {

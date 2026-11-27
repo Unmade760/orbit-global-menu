@@ -99,6 +99,14 @@ class MyService(dbus.service.Object):
 	def ActivateMenuItemSignal(self, item_path):
 		pass
 
+	@dbus.service.method(BUS_NAME, in_signature='ss')
+	def ActivateSearchItem(self, request, item_path):
+		self.ActivateSearchItemSignal(request, item_path)
+
+	@dbus.service.signal(BUS_NAME, signature='ss')
+	def ActivateSearchItemSignal(self, request, item_path):
+		pass
+
 	@dbus.service.method(BUS_NAME)
 	def RequestMenuTree(self):
 		self.RequestMenuTreeSignal()

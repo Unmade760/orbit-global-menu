@@ -172,6 +172,18 @@ Individual applications can be switched off from the same list.
 
 The file format is written up in [docs/shortcut-mappings.md](docs/shortcut-mappings.md).
 
+## Search in menus
+
+Press **Super+Alt+Space** and type part of a command or its menu path. Use
+the arrow keys to select a result and press Enter or click it to run it.
+Escape, clicking outside or pressing the shortcut again closes the search.
+Change or clear the shortcut under **General → Menus → Search the menus**.
+
+Search covers the focused application's exported menus and any applicable
+shortcut mapping. Exported commands require an up-to-date companion daemon
+and appear once it has sent the menu for that window. Search uses the
+snapshot available when it opens.
+
 ## Preferences
 
 General turns the shortcut menus or the generic fallback off. With fallback

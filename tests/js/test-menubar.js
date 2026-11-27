@@ -21,6 +21,7 @@ const DAEMON_XML = `
     <signal name="MenuTreeRequest"><arg name="request" type="s"/></signal>
     <signal name="SendMenuTree"><arg name="tree_json" type="s"/></signal>
     <method name="ActivateMenuItem"><arg name="item_path" type="s" direction="in"/></method>
+    <method name="ActivateSearchItem"><arg name="request" type="s" direction="in"/><arg name="item_path" type="s" direction="in"/></method>
     <method name="RequestMenuTree"/>
     <signal name="RequestWindowActionsSignal"/>
     <method name="ListWindowActions"><arg name="actions" type="as" direction="in"/></method>
@@ -105,8 +106,11 @@ class FakeSettings extends Emitter {
 
 const t = globalThis.gmTest = {
     display: new Emitter(),
+    stage: new Emitter(),
     overview: new Emitter(),
     panel: new Emitter(),
+    sessionMode: new Emitter(),
+    screenShield: new Emitter(),
     settings: new FakeSettings(),
     tracker: {
         focus_app: null,
@@ -117,16 +121,20 @@ const t = globalThis.gmTest = {
     nativeProxy: null,
     events: [],
     inputsAtDestroy: [],
+    keybindings: new Map(),
+    searchMenus: null,
+    searchGuard: null,
     event(name) {
         this.events.push(name);
         if (name.endsWith('.destroy'))
             this.inputsAtDestroy.push([name, liveInputs()]);
     },
 };
-globalThis.global = {display: t.display};
+globalThis.global = {display: t.display, stage: t.stage};
 
 function liveInputs() {
-    return t.display.handlerCount + t.overview.handlerCount + t.panel.handlerCount;
+    return [t.display, t.stage, t.overview, t.panel, t.sessionMode, t.screenShield]
+        .reduce((count, emitter) => count + emitter.handlerCount, 0);
 }
 
 const FALLBACK_STUB = `
@@ -177,6 +185,9 @@ export class NativeMenu {
         return app ? () => app.children : null;
     }
     hasMenus() { return hasBarMenus(this._items); }
+    searchMenus(nodes, appName, activate) {
+        return nodes.map(i => ({label: appName + ' ' + i.label, onActivate: () => activate(i.key)}));
+    }
     closeAllMenus() {}
     destroy() { globalThis.gmTest.event('native.destroy'); }
 }
@@ -190,6 +201,10 @@ export class ShortcutMenu {
         globalThis.gmTest.event('shortcuts.setMapping ' + (mapping ? mapping.app : null));
     }
     hasMenus() { return this._mapping?.menus?.length > 0; }
+    searchMenus(mapping, canActivate) {
+        globalThis.gmTest.searchGuard = canActivate;
+        return mapping?.menus?.length ? [{label: 'mapped ' + mapping.app, children: []}] : [];
+    }
     closeAllMenus() {}
     destroy() { globalThis.gmTest.event('shortcuts.destroy'); }
 }
@@ -224,6 +239,14 @@ export class ShortcutStore {
     resolveMapping() { globalThis.gmTest.event('store.resolve'); return globalThis.gmTest.mapping; }
 }
 `;
+const SEARCH_STUB = `
+export class MenuSearch {
+    constructor(getMenus) { globalThis.gmTest.searchMenus = getMenus; globalThis.gmTest.event('search.new'); }
+    toggle() { globalThis.gmTest.event('search.toggle'); }
+    close() { globalThis.gmTest.event('search.close'); }
+    destroy() { globalThis.gmTest.event('search.destroy'); }
+}
+`;
 const WINDOW_ACTIONS_STUB = `
 export class WindowActions { getActions() { return []; } doAction() {} }
 export function cancelPendingActions() {}
@@ -239,9 +262,9 @@ const extensionSource = new TextDecoder().decode(bytes)
 const {default: GlobalMenuExtension} = await importWithStubs('extension.js', {
     resources: {
         'resource:///gm-test/Shell.js':
-            'export default {WindowTracker: {get_default: () => globalThis.gmTest.tracker}};\n',
+            'export default {WindowTracker: {get_default: () => globalThis.gmTest.tracker}, ActionMode: {NORMAL: 1}};\n',
         'resource:///gm-test/Meta.js':
-            `export default {WindowClientType: {WAYLAND: ${CLIENT_WAYLAND}, X11: ${CLIENT_X11}}};\n`,
+            `export default {WindowClientType: {WAYLAND: ${CLIENT_WAYLAND}, X11: ${CLIENT_X11}}, KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}};\n`,
         'resource:///org/gnome/shell/extensions/extension.js': `
 export class Extension {
     constructor() { this.uuid = 'test@uuid'; this.dir = {get_child: () => null}; }
@@ -249,7 +272,13 @@ export class Extension {
 }
 `,
         'resource:///org/gnome/shell/ui/main.js':
-            'export const overview = globalThis.gmTest.overview;\nexport const panel = globalThis.gmTest.panel;\n',
+            'export const overview = globalThis.gmTest.overview;\nexport const panel = globalThis.gmTest.panel;\n' +
+            'export const screenShield = globalThis.gmTest.screenShield;\nexport const sessionMode = globalThis.gmTest.sessionMode;\n' +
+            'export const actionMode = 1;\n' +
+            'export const wm = {\n' +
+            '    addKeybinding: (name, settings, flags, modes, handler) => { globalThis.gmTest.keybindings.set(name, handler); globalThis.gmTest.event(`wm.add ${name}`); },\n' +
+            '    removeKeybinding: name => { globalThis.gmTest.keybindings.delete(name); globalThis.gmTest.event(`wm.remove ${name}`); },\n' +
+            '};\n',
     },
     locals: {
         'extension.js': extensionSource,
@@ -262,6 +291,7 @@ export class Extension {
         'shortcutMenu.js': SHORTCUT_STUB,
         'shortcutStore.js': STORE_STUB,
         'windowActions.js': WINDOW_ACTIONS_STUB,
+        'menuSearch.js': SEARCH_STUB,
     },
 });
 
@@ -330,6 +360,10 @@ class FakeDaemon {
 
     ActivateMenuItemAsync(args, invocation) {
         this._answer('ActivateMenuItem', args, invocation);
+    }
+
+    ActivateSearchItemAsync(args, invocation) {
+        this._answer('ActivateSearchItem', args, invocation);
     }
 
     RequestMenuTreeAsync(args, invocation) {
@@ -411,9 +445,12 @@ function focusedMainWindow() {
 }
 
 function reset() {
-    for (const emitter of [t.display, t.overview, t.panel, t.settings])
+    for (const emitter of [t.display, t.stage, t.overview, t.panel, t.sessionMode, t.screenShield, t.settings])
         emitter._handlers.clear();
     t.display.focus_window = null;
+    t.stage.is_grabbed = false;
+    t.sessionMode.isLocked = false;
+    t.screenShield.locked = false;
     t.tracker.focus_app = null;
     t.settings.values['enable-fallback-menu'] = true;
     t.appButton = null;
@@ -422,6 +459,9 @@ function reset() {
     t.nativeProxy = null;
     t.events = [];
     t.inputsAtDestroy = [];
+    t.keybindings.clear();
+    t.searchMenus = null;
+    t.searchGuard = null;
     logged.length = 0;
 }
 
@@ -785,6 +825,128 @@ test('disable disconnects every input before it destroys a menu, in reverse orde
     assert.deepEqual(t.inputsAtDestroy.filter(([name, live]) => menus.includes(name) && live > 0), [],
         'inputs still connected');
     assert.equal(liveInputs() + t.settings.handlerCount, 0, 'every handler disconnected');
+});
+
+test('the search key is bound in enable and removed with the search in disable', async () => {
+    reset();
+    focusedMainWindow();
+    await session(() => {
+        assert.ok(t.keybindings.has('search-menus-key'), 'key bound');
+        t.keybindings.get('search-menus-key')();
+        assert.equal(t.events.at(-1), 'search.toggle');
+    });
+    assert.equal(t.keybindings.size, 0, 'key removed');
+    const order = t.events.filter(e => e === 'wm.remove search-menus-key' || e === 'search.destroy' || e === 'native.destroy');
+    assert.deepEqual(order, ['wm.remove search-menus-key', 'search.destroy', 'native.destroy']);
+});
+
+test('the search reads the native menus and the shortcut mapping of the focused app', async () => {
+    reset();
+    const {main} = focusedMainWindow();
+    t.mapping = {app: 'editor', menus: [{label: 'File', items: []}]};
+    await session(async (ext, daemon) => {
+        await connected(daemon, main);
+        daemon.sendTree([{label: 'Help', key: 'Help', appMenu: true, children: []}],
+            daemon.lastWindowData().request);
+        await until(() => trees().length > 0, 'the tree');
+        assert.deepEqual(t.searchMenus().map(m => m.label),
+            ['org.example.Editor Help', 'mapped editor']);
+    });
+});
+
+test('search waits for the current window acknowledgement even on a same-app switch', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    const second = makeWindow(app, {title: 'Second', menubar: true});
+    await session(async (_ext, daemon) => {
+        await connected(daemon, main);
+        const request = daemon.lastWindowData().request;
+        daemon.sendTree(TREE);
+        await until(() => trees().length === 1, 'the legacy tree');
+        assert.deepEqual(t.searchMenus(), []);
+        daemon.sendTree(TREE, request);
+        await until(() => trees().length === 2, 'the acknowledged tree');
+        const [result] = t.searchMenus();
+        result.onActivate();
+        await until(() => daemon.count('ActivateSearchItem') === 1, 'the checked activation');
+        assert.deepEqual(daemon.calls.at(-1), ['ActivateSearchItem', request, 'File']);
+
+        await focusAndReport(daemon, second);
+        assert.equal(trees().at(-1), 'native.setItems File', 'the panel still has its cached tree');
+        daemon.sendTree(TREE, request);
+        result.onActivate();
+        await wait(50);
+        assert.deepEqual(t.searchMenus(), []);
+        assert.equal(daemon.count('ActivateSearchItem'), 1);
+    });
+});
+
+test('a changed tree or vanished owner closes search and invalidates its callbacks', async () => {
+    reset();
+    const {main} = focusedMainWindow();
+    await session(async (_ext, daemon) => {
+        await connected(daemon, main);
+        const request = daemon.lastWindowData().request;
+        daemon.sendTree(TREE, request);
+        await until(() => trees().length === 1, 'the acknowledged tree');
+        const [old] = t.searchMenus();
+        const closes = () => t.events.filter(e => e === 'search.close').length;
+        const before = closes();
+        daemon.sendTree(TREE, request);
+        await until(() => trees().length === 2, 'the duplicate tree');
+        assert.equal(closes(), before);
+        daemon.sendTree([{label: 'Help', key: 'Help'}], request);
+        await until(() => closes() > before, 'the search to close after a tree change');
+        old.onActivate();
+        const [updated] = t.searchMenus();
+        const after = closes();
+        daemon.stop();
+        await until(() => closes() > after, 'the search to close after the daemon exits');
+        updated.onActivate();
+        assert.deepEqual(t.searchMenus(), []);
+        assert.equal(daemon.count('ActivateSearchItem'), 0);
+    });
+});
+
+test('mapping activation expires on a new grab, session change, lock, focus change or disable', async () => {
+    reset();
+    const {main} = focusedMainWindow();
+    t.mapping = {app: 'editor', menus: [{label: 'File', items: []}]};
+    let guard;
+    await session(() => {
+        const freshGuard = () => {
+            assert.equal(t.searchMenus().length, 1);
+            assert.ok(t.searchGuard(), 'ready to dispatch');
+            return t.searchGuard;
+        };
+        guard = freshGuard();
+        t.stage.is_grabbed = true;
+        t.stage.emit('notify::is-grabbed');
+        t.stage.is_grabbed = false;
+        t.stage.emit('notify::is-grabbed');
+        assert.equal(guard(), false, 'a grab that already closed still cancels dispatch');
+
+        guard = freshGuard();
+        t.sessionMode.emit('updated');
+        assert.equal(t.events.at(-1), 'search.close');
+        assert.equal(guard(), false, 'session mode changed');
+
+        guard = freshGuard();
+        t.screenShield.locked = true;
+        t.screenShield.emit('locked-changed');
+        assert.equal(t.events.at(-1), 'search.close');
+        assert.deepEqual(t.searchMenus(), []);
+        t.screenShield.locked = false;
+        assert.equal(guard(), false, 'a lock that already cleared still cancels dispatch');
+
+        guard = freshGuard();
+        t.display.focus_window = null;
+        assert.equal(guard(), false, 'focus changed before its signal arrived');
+        focus(main);
+        assert.equal(guard(), false, 'the original window regained focus');
+        guard = freshGuard();
+    }, {daemonFirst: false});
+    assert.equal(guard(), false, 'extension disabled');
 });
 
 // R1-33: dialogs and other transient windows

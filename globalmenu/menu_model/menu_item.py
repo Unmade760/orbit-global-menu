@@ -14,6 +14,7 @@ class DbusGtkMenuItem(object):
 		self.path = path
 		self.separator = False
 		self.action = str(item.get('action', ''))
+		self.submenu = ':submenu' in item
 		self.target = item.get('target')
 		self.accel = str(item.get('accel', ''))
 		self.shortcut = str(item.get('shortcut', ''))
@@ -42,6 +43,7 @@ class DbusAppMenuItem(object):
 	def __init__(self, item, path=[]):
 		self.path  = path
 		self.action = int(item[0])
+		self.submenu = item[1].get('children-display') == 'submenu'
 		self.accel = self.get_shorcut(item[1])
 		self.separator = item[1].get('type', '') == 'separator'
 		self.label = item[1].get('label', '')

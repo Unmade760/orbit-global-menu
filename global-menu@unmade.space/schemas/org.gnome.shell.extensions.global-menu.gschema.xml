@@ -12,6 +12,11 @@
 			<default>true</default>
 			<summary>Show curated shortcut-based menus for supported apps without a native menu</summary>
 		</key>
+		<key type="as" name="search-menus-key">
+			<default><![CDATA[['<Super><Alt>space']]]></default>
+			<summary>Keyboard shortcut that opens a search over the focused app's menus</summary>
+			<description>An empty list turns the shortcut off.</description>
+		</key>
 		<key type="as" name="shortcut-disabled-apps">
 			<default>[]</default>
 			<summary>Shortcut-mapping app ids disabled individually</summary>

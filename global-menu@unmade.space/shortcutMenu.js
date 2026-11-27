@@ -37,6 +37,13 @@ export class ShortcutMenu {
 		return this._buttons.length > 0;
 	}
 
+	searchMenus(mapping, canActivate) {
+		return (mapping?.menus ?? []).map(menu => ({
+			label: menu.label,
+			children: this._toSpecs(menu.items, canActivate),
+		}));
+	}
+
 	closeAllMenus() {
 		this._buttons.forEach(btn => btn.menu.close());
 	}
@@ -51,16 +58,16 @@ export class ShortcutMenu {
 		this.clear();
 	}
 
-	_toSpecs(items) {
+	_toSpecs(items, canActivate) {
 		return items.map(item => {
 			if (item.separator)
 				return {separator: true};
 			if (item.items)
-				return {label: item.label, children: this._toSpecs(item.items)};
+				return {label: item.label, children: this._toSpecs(item.items, canActivate)};
 			if (item.action)
-				return {label: item.label, accel: item.shortcut, onActivate: () => activateActionAfterMenu(item.action, item.target, item.shortcut)};
+				return {label: item.label, accel: item.shortcut, onActivate: () => activateActionAfterMenu(item.action, item.target, item.shortcut, canActivate)};
 			if (item.shortcut)
-				return {label: item.label, accel: item.shortcut, onActivate: () => sendShortcutAfterMenu(item.shortcut)};
+				return {label: item.label, accel: item.shortcut, onActivate: () => sendShortcutAfterMenu(item.shortcut, canActivate)};
 			return {label: item.label, enabled: false};
 		});
 	}
