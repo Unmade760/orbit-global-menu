@@ -303,35 +303,7 @@ function toSpecs(items) {
 	});
 }
 
-function appMenuSpecs(appMenuSource) {
-	const app = Shell.WindowTracker.get_default().focus_app;
-	const specs = appMenuSource ? appMenuSource() : [];
-	if (!app)
-		return specs;
-	if (specs.length > 0)
-		specs.push({separator: true});
-	if (app.can_open_new_window())
-		specs.push({label: _('New Window'), onActivate: () => app.open_new_window(-1)});
-	const name = app.get_name();
-	specs.push(
-		{
-			label: _('Hide %s').replace('%s', name),
-			onActivate: () => app.get_windows()
-				.filter(w => w.can_minimize() && !w.minimized)
-				.forEach(w => w.minimize()),
-		},
-		{separator: true},
-		{label: _('Quit %s').replace('%s', name), onActivate: () => app.request_quit()}
-	);
-	return specs;
-}
-
 const MENU_DATA = [
-	{
-		label: N_('Desktop'),
-		appName: true,
-		items: [],
-	},
 	{
 		label: N_('File'),
 		items: [
@@ -404,37 +376,21 @@ const MENU_DATA = [
 export class FallbackMenu {
 	constructor(uuid) {
 		this._buttons = [];
-		this._appButton = null;
 		this._showTimeoutId = 0;
 		this._blank = false;
-		this._appMenuSource = null;
 
 		MENU_DATA.forEach((entry, index) => {
-			const btn = new MenuBarButton(_(entry.label), entry.appName ? {appName: true} : {});
-			if (entry.appName)
-				btn.setItems(() => appMenuSpecs(this._appMenuSource));
-			else if (entry.windowActions)
+			const btn = new MenuBarButton(_(entry.label));
+			if (entry.windowActions)
 				btn.setItems(windowMenuSpecs);
 			else if (entry.live)
 				btn.setItems(() => toSpecs(entry.items));
 			else
 				btn.setItems(toSpecs(entry.items));
-			addBarButton(`${uuid}-fallback-${index}`, btn, index);
+			btn.hide();
+			addBarButton(`${uuid}-fallback-${index + 1}`, btn, index + 1, {afterMenus: true});
 			this._buttons.push(btn);
-			if (entry.appName)
-				this._appButton = btn;
 		});
-
-		this.updateAppName();
-	}
-
-	updateAppName() {
-		const app = Shell.WindowTracker.get_default().focus_app;
-		this._appButton?.setLabel(app?.get_name() ?? _('Desktop'));
-	}
-
-	setAppItems(source) {
-		this._appMenuSource = source;
 	}
 
 	setBlank(blank) {
@@ -444,8 +400,6 @@ export class FallbackMenu {
 		this._cancelPendingShow();
 		if (blank)
 			this._buttons.forEach(btn => btn.hide());
-		else
-			this._appButton?.show();
 	}
 
 	setNativeMenusPresent(present) {
@@ -453,11 +407,11 @@ export class FallbackMenu {
 			return;
 		this._cancelPendingShow();
 		if (present) {
-			this._genericButtons().forEach(btn => btn.hide());
+			this._buttons.forEach(btn => btn.hide());
 			return;
 		}
 		this._showTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SHOW_FALLBACK_DELAY_MS, () => {
-			this._genericButtons().forEach(btn => btn.show());
+			this._buttons.forEach(btn => btn.show());
 			this._showTimeoutId = 0;
 			return GLib.SOURCE_REMOVE;
 		});
@@ -472,11 +426,6 @@ export class FallbackMenu {
 		cancelFileOperations();
 		this._buttons.forEach(btn => btn.destroy());
 		this._buttons = [];
-		this._appButton = null;
-	}
-
-	_genericButtons() {
-		return this._buttons.filter(btn => btn !== this._appButton);
 	}
 
 	_cancelPendingShow() {

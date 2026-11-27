@@ -83,6 +83,7 @@ class FakeSettings extends Emitter {
         super();
         this.values = {
             'enable-fallback-menu': true,
+            'desktop-label': '',
             'shortcut-menus-enabled': true,
             'debug-shortcut-menus': false,
             'shortcut-disabled-apps': [],
@@ -94,6 +95,10 @@ class FakeSettings extends Emitter {
     }
 
     get_strv(key) {
+        return this.values[key];
+    }
+
+    get_string(key) {
         return this.values[key];
     }
 }
@@ -127,30 +132,55 @@ function liveInputs() {
 const FALLBACK_STUB = `
 export class FallbackMenu {
     constructor() { globalThis.gmTest.event('fallback.new'); }
-    updateAppName() { globalThis.gmTest.event('fallback.updateAppName'); }
     setNativeMenusPresent(present) { globalThis.gmTest.event('fallback.present ' + present); }
     setBlank(blank) { if (blank) globalThis.gmTest.event('fallback.blank'); }
     closeAllMenus() {}
     destroy() { globalThis.gmTest.event('fallback.destroy'); }
 }
 `;
+const MENU_BAR_BUTTON_STUB = `
+export class MenuBarButton {
+    constructor(label) {
+        this.label = label;
+        this.menu = {close() {}};
+        globalThis.gmTest.appButton = this;
+        globalThis.gmTest.event('appName.new');
+    }
+    setLabel(label) { this.label = label; }
+    setItems(items) { this.items = items; }
+    destroy() {
+        globalThis.gmTest.settings.disconnectObject(this);
+        globalThis.gmTest.event('appName.destroy');
+    }
+}
+`;
 const NATIVE_STUB = `
 export class NativeMenu {
-    constructor(proxy) {
+    constructor(proxy, uuid, onMenusChanged) {
         this._items = [];
+        this._onMenusChanged = onMenusChanged;
         globalThis.gmTest.nativeProxy = proxy;
         globalThis.gmTest.event('native.new');
     }
     setItems(items) {
         this._items = items;
         globalThis.gmTest.event('native.setItems ' + items.map(i => i.label).join(','));
+        this._onMenusChanged(this.appMenuSource());
     }
-    clear() { this._items = []; globalThis.gmTest.event('native.clear'); }
-    hasMenus() { return this._items.length > 0; }
+    clear() {
+        this._items = [];
+        globalThis.gmTest.event('native.clear');
+        this._onMenusChanged(null);
+    }
+    appMenuSource() {
+        const app = this._items.find(i => i.appMenu);
+        return app ? () => app.children : null;
+    }
+    hasMenus() { return hasBarMenus(this._items); }
     closeAllMenus() {}
     destroy() { globalThis.gmTest.event('native.destroy'); }
 }
-export const hasBarMenus = nodes => nodes.some(n => !n.appMenu);
+export const hasBarMenus = nodes => nodes.some(n => !n.appMenu && !n.separator && n.label);
 `;
 const SHORTCUT_STUB = `
 export class ShortcutMenu {
@@ -159,7 +189,7 @@ export class ShortcutMenu {
         this._mapping = mapping;
         globalThis.gmTest.event('shortcuts.setMapping ' + (mapping ? mapping.app : null));
     }
-    hasMenus() { return !!this._mapping; }
+    hasMenus() { return this._mapping?.menus?.length > 0; }
     closeAllMenus() {}
     destroy() { globalThis.gmTest.event('shortcuts.destroy'); }
 }
@@ -226,7 +256,9 @@ export class Extension {
         'appearance.js': APPEARANCE_STUB,
         'daemon.js': DAEMON_STUB,
         'fallbackMenu.js': FALLBACK_STUB,
+        'menuBarButton.js': MENU_BAR_BUTTON_STUB,
         'nativeMenu.js': NATIVE_STUB,
+        'panelBar.js': 'export function addBarButton() {}',
         'shortcutMenu.js': SHORTCUT_STUB,
         'shortcutStore.js': STORE_STUB,
         'windowActions.js': WINDOW_ACTIONS_STUB,
@@ -331,6 +363,7 @@ function makeApp(id) {
         windows: [],
         get_id: () => `${id}.desktop`,
         get_name: () => id,
+        can_open_new_window: () => false,
         get_windows: () => app.windows,
     };
     return app;
@@ -382,6 +415,8 @@ function reset() {
         emitter._handlers.clear();
     t.display.focus_window = null;
     t.tracker.focus_app = null;
+    t.settings.values['enable-fallback-menu'] = true;
+    t.appButton = null;
     t.mapping = null;
     t.loads = [];
     t.nativeProxy = null;
@@ -432,6 +467,11 @@ async function connected(daemon, win) {
 }
 const TREE = [{label: 'File', key: 'File', children: []}];
 
+function toggleFallback(enabled) {
+    t.settings.values['enable-fallback-menu'] = enabled;
+    t.settings.emit('changed::enable-fallback-menu');
+}
+
 test('a blank mapping shows nothing and ignores a tree from the daemon', async () => {
     reset();
     focusedMainWindow();
@@ -439,7 +479,13 @@ test('a blank mapping shows nothing and ignores a tree from the daemon', async (
     await session(async (ext, daemon) => {
         await wait(150);
         focus(t.display.focus_window);
-        assert.ok(t.events.includes('fallback.blank'), 'fallback hidden, app name included');
+        assert.ok(t.events.includes('fallback.blank'), 'fallback hidden');
+        assert.equal(t.appButton.visible, false);
+        toggleFallback(false);
+        const before = t.events.length;
+        toggleFallback(true);
+        assert.ok(t.events.slice(before).includes('fallback.blank'), 'new fallback is blank');
+        assert.equal(t.appButton.visible, false);
         daemon.sendTree(TREE);
         await wait(150);
         assert.deepEqual(trees(), [], 'no native menu');
@@ -474,6 +520,66 @@ test('a tree with only the GTK app menu leaves the shortcut mapping in place', a
         assert.equal(t.events.filter(e => e.startsWith('shortcuts.setMapping')).at(-1),
             'shortcuts.setMapping editor');
     });
+});
+
+test('the native bar keeps the same app-name button when fallback is toggled', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    t.settings.values['enable-fallback-menu'] = false;
+    await session(async (_ext, daemon) => {
+        await connected(daemon, main);
+        const button = t.appButton;
+        assert.equal(button.label, app.get_name());
+        assert.equal(button.visible, false, 'waiting for a menu source');
+        toggleFallback(true);
+        assert.equal(button.visible, true);
+        toggleFallback(false);
+        assert.equal(button.visible, false, 'still waiting for the same tree');
+        daemon.sendTree(TREE, daemon.lastWindowData().request);
+        await until(() => trees().length > 0, 'the tree');
+        assert.equal(button.visible, true);
+        toggleFallback(true);
+        assert.equal(t.events.at(-1), 'fallback.present true');
+        toggleFallback(false);
+        assert.equal(button.visible, true);
+        assert.equal(t.appButton, button);
+        assert.ok(!t.events.includes('appName.destroy'));
+    });
+});
+
+test('an explicit GTK app menu is reachable with fallback off and no other bar buttons', async () => {
+    reset();
+    const {main} = focusedMainWindow();
+    t.settings.values['enable-fallback-menu'] = false;
+    await session(async (_ext, daemon) => {
+        await connected(daemon, main);
+        daemon.sendTree([{label: 'Editor', appMenu: true, children: [{label: 'About'}]}],
+            daemon.lastWindowData().request);
+        await until(() => trees().length > 0, 'the app menu');
+        assert.equal(t.appButton.visible, true);
+        assert.equal(t.appButton.items()[0].label, 'About');
+        daemon.sendTree([], daemon.lastWindowData().request);
+        await until(() => trees().length === 2, 'the empty tree');
+        assert.equal(t.appButton.visible, false);
+    });
+});
+
+test('a shortcut menu keeps the name with fallback off until focus leaves the app', async () => {
+    reset();
+    focusedMainWindow();
+    t.mapping = {app: 'editor', menus: [{label: 'File', items: []}]};
+    t.settings.values['enable-fallback-menu'] = false;
+    await session(() => {
+        assert.equal(t.appButton.visible, true);
+        t.mapping = null;
+        focus(makeWindow(makeApp('org.example.Viewer')));
+        assert.equal(t.appButton.visible, false);
+        focus(null);
+        assert.equal(t.appButton.visible, false, 'desktop without fallback');
+        toggleFallback(true);
+        assert.equal(t.appButton.visible, true);
+        assert.equal(t.appButton.label, 'Desktop');
+    }, {daemonFirst: false});
 });
 
 // The mapping files are read without blocking the shell
@@ -675,7 +781,7 @@ test('disable disconnects every input before it destroys a menu, in reverse orde
     const built = lifecycle.filter(e => !e.endsWith('.destroy')).map(e => e.replace(/\.(new|start)$/, ''));
     const torn = lifecycle.filter(e => e.endsWith('.destroy')).map(e => e.replace(/\.destroy$/, ''));
     assert.deepEqual(torn, built.reverse(), 'destroy order');
-    const menus = ['fallback.destroy', 'native.destroy', 'shortcuts.destroy'];
+    const menus = ['fallback.destroy', 'appName.destroy', 'native.destroy', 'shortcuts.destroy'];
     assert.deepEqual(t.inputsAtDestroy.filter(([name, live]) => menus.includes(name) && live > 0), [],
         'inputs still connected');
     assert.equal(liveInputs() + t.settings.handlerCount, 0, 'every handler disconnected');

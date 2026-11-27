@@ -174,8 +174,11 @@ The file format is written up in [docs/shortcut-mappings.md](docs/shortcut-mappi
 
 ## Preferences
 
-General turns the shortcut menus or the generic fallback off. Applications
-holds the mapping list and its editor.
+General turns the shortcut menus or the generic fallback off. With fallback
+off, the app-name button still appears for apps with exported or shortcut
+menus. **Desktop label** changes the button text shown when no app is focused.
+Clear the field to use the translated default, **Desktop**. Applications holds
+the mapping list and its editor.
 
 Appearance covers popup translucency, corner radius, the pointer arrow, button
 spacing, font size, and whether the workspace pill stays in the panel. It can

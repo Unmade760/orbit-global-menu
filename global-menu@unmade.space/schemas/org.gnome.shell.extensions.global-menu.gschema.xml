@@ -2,7 +2,11 @@
 	<schema id="org.gnome.shell.extensions.global-menu" path="/org/gnome/shell/extensions/global-menu/">
 		<key type="b" name="enable-fallback-menu">
 			<default>true</default>
-			<summary>Show a generic fallback menu for apps without a native menu</summary>
+			<summary>Show generic fallback menus when no app-provided menu bar or shortcut menus are available</summary>
+		</key>
+		<key type="s" name="desktop-label">
+			<default>''</default>
+			<summary>Custom label for the desktop button (empty uses the translated default)</summary>
 		</key>
 		<key type="b" name="shortcut-menus-enabled">
 			<default>true</default>

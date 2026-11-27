@@ -19,10 +19,14 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
 
 		const fallbackRow = new Adw.SwitchRow({
 			title: _('Fallback menu'),
-			subtitle: _('Show a generic app name, File, Edit, Go and Window menu for apps that have none of their own'),
+			subtitle: _('Show generic menus when no app-provided menu bar or shortcut menus are available'),
 		});
 		settings.bind('enable-fallback-menu', fallbackRow, 'active', Gio.SettingsBindFlags.DEFAULT);
 		group.add(fallbackRow);
+
+		const desktopLabelRow = new Adw.EntryRow({title: _('Desktop label (leave empty for the default)')});
+		settings.bind('desktop-label', desktopLabelRow, 'text', Gio.SettingsBindFlags.DEFAULT);
+		group.add(desktopLabelRow);
 
 		const shortcutRow = new Adw.SwitchRow({
 			title: _('Shortcut menus'),

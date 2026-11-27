@@ -14,13 +14,14 @@ export class MenuBarButton {
         this.params = params;
         this.items = null;
         this.destroyed = false;
+        this.visible = true;
         this.menu = {close() {}};
         globalThis.gmTest.buttons.push(this);
     }
     setItems(items) { this.items = items; }
     setLabel(text) { this.label = text; }
-    show() {}
-    hide() {}
+    show() { this.visible = true; }
+    hide() { this.visible = false; }
     destroy() { this.destroyed = true; }
 }
 `;
@@ -95,6 +96,12 @@ const {FallbackMenu} = await importWithStubs('fallbackMenu.js', {
     },
 });
 const {acceleratorLabel} = await importWithStubs('accelerator.js');
+const {AppNameMenu, appNameLabel} = await importWithStubs('appNameMenu.js', {
+    locals: {
+        'menuBarButton.js': MENU_BAR_BUTTON_STUB,
+        'panelBar.js': PANEL_BAR_STUB,
+    },
+});
 
 function reset(focusApp = null) {
     globalThis.gmTest = {buttons: [], added: [], dialogs: [], focusApp, panel: null, sent: [], screenshotUI: 0,
@@ -108,10 +115,56 @@ const labelsOf = btn => specsOf(btn).filter(s => !s.separator).map(s => s.label)
 
 test('the app-name button is Desktop with no window focused and holds no items', () => {
     const t = reset();
-    new FallbackMenu('uuid');
+    new AppNameMenu('uuid', desktopSettings());
     assert.equal(t.buttons[0].label, 'Desktop');
     assert.equal(t.buttons[0].params.appName, true);
     assert.deepEqual(specsOf(t.buttons[0]), []);
+});
+
+function desktopSettings(initialLabel = '') {
+    let label = initialLabel;
+    let changed;
+    return {
+        get_string(key) {
+            assert.equal(key, 'desktop-label');
+            return label;
+        },
+        connectObject(signal, callback, owner) {
+            assert.equal(signal, 'changed::desktop-label');
+            assert.equal(owner, globalThis.gmTest.buttons[0]);
+            changed = callback;
+        },
+        setLabel(value) {
+            label = value;
+            changed();
+        },
+    };
+}
+
+test('label choice prefers the app name and falls back for empty desktop labels', () => {
+    assert.equal(appNameLabel('Text Editor', 'GNOME'), 'Text Editor');
+    assert.equal(appNameLabel(null, ''), 'Desktop');
+    assert.equal(appNameLabel(null, ' \r\n\t '), 'Desktop');
+    assert.equal(appNameLabel(null, '  Écran\r\nデスクトップ\u2028GNOME  '), 'Écran デスクトップ GNOME');
+});
+
+test('the desktop label updates live and follows focus', () => {
+    const t = reset();
+    const settings = desktopSettings('GNOME');
+    const menu = new AppNameMenu('uuid', settings);
+    const [button] = t.buttons;
+    assert.equal(button.label, 'GNOME');
+    settings.setLabel('Ubuntu');
+    assert.equal(button.label, 'Ubuntu');
+    menu.setApp(fakeApp());
+    settings.setLabel('Fedora');
+    assert.equal(button.label, 'Text Editor');
+    menu.setApp(null);
+    assert.equal(button.label, 'Fedora');
+    settings.setLabel('');
+    assert.equal(button.label, 'Desktop');
+    menu.destroy();
+    assert.ok(button.destroyed);
 });
 
 function fakeApp({newWindow = true} = {}) {
@@ -131,8 +184,8 @@ function fakeApp({newWindow = true} = {}) {
 
 test('the app-name menu offers New Window, Hide and Quit for the focused app', () => {
     const app = fakeApp();
-    const t = reset(app);
-    new FallbackMenu('uuid');
+    const t = reset();
+    new AppNameMenu('uuid', desktopSettings()).setApp(app);
     assert.equal(t.buttons[0].label, 'Text Editor');
     const specs = specsOf(t.buttons[0]);
     assert.deepEqual(specs.map(s => s.separator ? '---' : s.label),
@@ -145,8 +198,9 @@ test('the app-name menu offers New Window, Hide and Quit for the focused app', (
 });
 
 test('the app-name menu has no New Window for an app that cannot open one, and the GTK app menu goes first', () => {
-    const t = reset(fakeApp({newWindow: false}));
-    const menu = new FallbackMenu('uuid');
+    const t = reset();
+    const menu = new AppNameMenu('uuid', desktopSettings());
+    menu.setApp(fakeApp({newWindow: false}));
     menu.setAppItems(() => [{label: 'About'}]);
     assert.deepEqual(specsOf(t.buttons[0]).map(s => s.separator ? '---' : s.label),
         ['About', '---', 'Hide Text Editor', '---', 'Quit Text Editor']);
@@ -174,11 +228,31 @@ test('File has no New Window, which only ever opened a Files window', () => {
     assert.ok(!labelsOf(file).includes('New Window'));
 });
 
-test('the fallback buttons take ranks 0 to 5 in order', () => {
+test('the name button anchors the generic fallback buttons at ranks 0 to 5', () => {
     const t = reset();
+    new AppNameMenu('uuid', desktopSettings());
     new FallbackMenu('uuid');
     assert.deepEqual(t.added.map(a => a.rank), [0, 1, 2, 3, 4, 5]);
     assert.equal(t.added[0].label, 'Desktop');
+});
+
+test('generic fallback buttons wait for the delay and respect blank mappings', () => {
+    const t = reset();
+    const menu = new FallbackMenu('uuid');
+    try {
+        menu.setNativeMenusPresent(false);
+        assert.ok(t.buttons.every(btn => !btn.visible));
+        assert.ok(spinUntil(() => t.buttons.every(btn => btn.visible)));
+        menu.setBlank(true);
+        menu.setNativeMenusPresent(false);
+        assert.ok(t.buttons.every(btn => !btn.visible));
+        menu.setBlank(false);
+        menu.setNativeMenusPresent(false);
+        assert.ok(t.buttons.every(btn => !btn.visible));
+        assert.ok(spinUntil(() => t.buttons.every(btn => btn.visible)));
+    } finally {
+        menu.destroy();
+    }
 });
 
 test('items with a fixed shortcut carry an accel that has a label', () => {
@@ -388,6 +462,19 @@ test('with an app-name button the first menu follows it', async () => {
     add('app', appNameButton, 0);
     ['native-0', 'native-1'].forEach((role, i) => add(role, menuButton, 1 + i));
     assert.deepEqual(panel.names(), ['activities', 'app', 'native-0', 'native-1', 'other-extension']);
+});
+
+test('enabling fallback while a native menu is shown leaves room for more native buttons', async () => {
+    reset();
+    const panel = fakePanel(['other-extension']);
+    const add = await barFor(panel);
+    add('app', appNameButton, 0);
+    add('native-0', menuButton, 1);
+    add('fallback-1', menuButton, 1, {afterMenus: true});
+    add('fallback-2', menuButton, 2, {afterMenus: true});
+    add('native-1', menuButton, 2);
+    assert.deepEqual(panel.names(), ['activities', 'app', 'native-0', 'native-1',
+        'fallback-1', 'fallback-2', 'other-extension']);
 });
 
 test('the run follows its app-name button when another extension moves it', async () => {

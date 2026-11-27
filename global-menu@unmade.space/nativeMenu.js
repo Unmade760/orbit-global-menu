@@ -28,10 +28,10 @@ function toOrnament(toggleType, toggleState) {
 }
 
 export class NativeMenu {
-	constructor(proxy, uuid, onAppMenu) {
+	constructor(proxy, uuid, onMenusChanged) {
 		this._proxy = proxy;
 		this._uuid = uuid;
-		this._onAppMenu = onAppMenu;
+		this._onMenusChanged = onMenusChanged;
 		this._appMenuSource = null;
 		this._buttons = [];
 		this._shownJson = null;
@@ -82,6 +82,7 @@ export class NativeMenu {
 			GLib.source_remove(this._rebuildIdleId);
 			this._rebuildIdleId = 0;
 		}
+		this._onMenusChanged = null;
 		this.clear();
 	}
 
@@ -114,10 +115,8 @@ export class NativeMenu {
 	}
 
 	_setAppMenu(source) {
-		if (source === this._appMenuSource)
-			return;
 		this._appMenuSource = source;
-		this._onAppMenu?.(source);
+		this._onMenusChanged?.(source);
 	}
 
 	_toSpecs(nodes) {

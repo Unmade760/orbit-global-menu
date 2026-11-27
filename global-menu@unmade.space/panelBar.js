@@ -1,10 +1,7 @@
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-function runStart() {
-	// _leftBox is private but no public api reports
-	// where a panel button sits
-	const children = Main.panel._leftBox.get_children();
+function runStart(children) {
 	const app = children.findIndex(c => c.first_child?._globalMenuAppName);
 	if (app !== -1)
 		return {index: app, hasAppName: true};
@@ -16,7 +13,15 @@ function runStart() {
 	return {index: at + 1, hasAppName: false};
 }
 
-export function addBarButton(role, btn, rank) {
-	const {index, hasAppName} = runStart();
-	Main.panel.addToStatusArea(role, btn, index + (hasAppName ? rank : Math.max(rank - 1, 0)), 'left');
+export function addBarButton(role, btn, rank, {afterMenus = false} = {}) {
+	// _leftBox is private but no public api reports
+	// where a panel button sits
+	const children = Main.panel._leftBox.get_children();
+	const {index, hasAppName} = runStart(children);
+	let position = index + (hasAppName ? rank : Math.max(rank - 1, 0));
+	if (afterMenus) {
+		while (children[position]?.first_child?._globalMenuButton)
+			position++;
+	}
+	Main.panel.addToStatusArea(role, btn, position, 'left');
 }

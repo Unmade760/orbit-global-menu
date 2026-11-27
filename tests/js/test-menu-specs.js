@@ -2,6 +2,8 @@
 // daemon's JSON tree) hand to MenuBarButton. The panel is replaced by
 // recording doubles, so this tests the conversion and nothing drawn.
 
+import GLib from 'gi://GLib';
+
 import {test, run, assert} from './lib/testlib.js';
 import {importWithStubs} from './lib/stubbed.js';
 
@@ -221,6 +223,25 @@ test('NativeMenu: the app menu node goes to the app-name button, and clears with
     native.setItems([{label: '_File', key: 'File', children: [{label: '_New', key: 'File  »  New'}]}]);
     assert.equal(sources.at(-1), null);
     assert.equal(native.appMenuSource(), null);
+});
+
+test('NativeMenu: the bar presence changes only once a deferred rebuild runs', async () => {
+    const rec = reset();
+    const presence = [];
+    const native = new NativeMenu(makeProxy(), 'uuid', () => presence.push(native.hasMenus()));
+    native.setItems([{label: 'File', children: []}]);
+    const [button] = rec.buttons;
+    button.menu.isOpen = true;
+    native.setItems([]);
+    assert.deepEqual(presence, [true]);
+    button.menu.isOpen = false;
+    button.params.onClose();
+    await new Promise(resolve => GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+        resolve();
+        return GLib.SOURCE_REMOVE;
+    }));
+    assert.deepEqual(presence, [true, false]);
+    native.destroy();
 });
 
 test('NativeMenu: mnemonics are stripped the way GTK and dbusmenu draw them', () => {
