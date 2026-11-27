@@ -261,9 +261,18 @@ export class AppearanceManager {
 	}
 
 	applyBlur(btn) {
+		try {
+			this._applyBlur(btn);
+		} catch (error) {
+			console.warn(`[global-menu] popup blur failed: ${error}`);
+		}
+	}
+
+	_applyBlur(btn) {
 		const s = this._settings;
 		const effects = this._bmsEffects();
-		const wanted = s.get_boolean('blur-popups') && effects !== null;
+		const wanted = s.get_boolean('blur-popups') &&
+			typeof effects?.new_native_dynamic_gaussian_blur_effect === 'function';
 
 		if (!wanted) {
 			this._removeBlur(btn);

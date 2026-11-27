@@ -61,9 +61,21 @@ class MenuBarButton extends PanelMenu.Button {
 		this.menu.addMenuItem(this.itemsMenu);
 
 		this._itemsSource = null;
+		if (this._globalMenuAppName) {
+			const openMenu = this.menu.open.bind(this.menu);
+			this.menu.open = (...args) => {
+				if (this.menu.isOpen)
+					return false;
+				if (typeof this._itemsSource === 'function')
+					this._rebuild(this._itemsSource());
+				if (this.itemsMenu.isEmpty())
+					return false;
+				return openMenu(...args);
+			};
+		}
 		this.menu.connect('open-state-changed', (menu, open) => {
 			if (open) {
-				if (typeof this._itemsSource === 'function')
+				if (!this._globalMenuAppName && typeof this._itemsSource === 'function')
 					this._rebuild(this._itemsSource());
 				Appearance.onMenuOpened(this);
 				params.onOpen?.(this);
@@ -90,7 +102,8 @@ class MenuBarButton extends PanelMenu.Button {
 			// popupmenu open refuses an empty menu
 			// so keep a placeholder until the rebuild
 			this.itemsMenu.removeAll();
-			this.itemsMenu.addMenuItem(new PopupMenu.PopupMenuItem(''));
+			if (!this._globalMenuAppName)
+				this.itemsMenu.addMenuItem(new PopupMenu.PopupMenuItem(''));
 		} else {
 			this._rebuild(items);
 		}
