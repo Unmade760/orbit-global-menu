@@ -150,7 +150,7 @@ const MENU_BAR_BUTTON_STUB = `
 export class MenuBarButton {
     constructor(label) {
         this.label = label;
-        this.menu = {close() {}};
+        this.menu = {isOpen: false, close() { this.isOpen = false; }};
         globalThis.gmTest.appButton = this;
         globalThis.gmTest.event('appName.new');
     }
@@ -163,6 +163,9 @@ export class MenuBarButton {
 }
 `;
 const NATIVE_STUB = `
+import {partitionAppMenu} from './appMenuPartition.js';
+import {stripMnemonic} from './menuLabels.js';
+
 export class NativeMenu {
     constructor(proxy, uuid, onMenusChanged) {
         this._items = [];
@@ -170,8 +173,11 @@ export class NativeMenu {
         globalThis.gmTest.nativeProxy = proxy;
         globalThis.gmTest.event('native.new');
     }
-    setItems(items) {
+    trackAppButton() {}
+    invalidate() {}
+    setItems(items, foldName) {
         this._items = items;
+        this._foldName = foldName;
         globalThis.gmTest.event('native.setItems ' + items.map(i => i.label).join(','));
         this._onMenusChanged(this.appMenuSource());
     }
@@ -181,10 +187,14 @@ export class NativeMenu {
         this._onMenusChanged(null);
     }
     appMenuSource() {
-        const app = this._items.find(i => i.appMenu);
+        const app = this._items.find(i => i.appMenu) ?? this._partition().folded;
         return app ? () => app.children : null;
     }
-    hasMenus() { return hasBarMenus(this._items); }
+    hasMenus() { return this._partition().kept.length > 0; }
+    _partition() {
+        return partitionAppMenu(this._items.filter(i => !i.appMenu && !i.separator && i.label),
+            this._foldName, i => stripMnemonic(i.label), i => i.children);
+    }
     searchMenus(nodes, appName, activate) {
         return nodes.map(i => ({label: appName + ' ' + i.label, onActivate: () => activate(i.key)}));
     }
@@ -194,17 +204,28 @@ export class NativeMenu {
 export const hasBarMenus = nodes => nodes.some(n => !n.appMenu && !n.separator && n.label);
 `;
 const SHORTCUT_STUB = `
+import {partitionAppMenu} from './appMenuPartition.js';
+
 export class ShortcutMenu {
-    constructor() { this._mapping = null; globalThis.gmTest.event('shortcuts.new'); }
-    setMapping(mapping) {
-        this._mapping = mapping;
-        globalThis.gmTest.event('shortcuts.setMapping ' + (mapping ? mapping.app : null));
+    constructor(uuid, onMenusChanged) {
+        this._menus = [];
+        this._folded = null;
+        this._onMenusChanged = onMenusChanged;
+        globalThis.gmTest.event('shortcuts.new');
     }
-    hasMenus() { return this._mapping?.menus?.length > 0; }
+    setMapping(mapping, foldName) {
+        const {kept, folded} = partitionAppMenu(mapping?.menus ?? [], foldName, m => m.label, m => m.items);
+        this._menus = kept;
+        this._folded = folded;
+        globalThis.gmTest.event('shortcuts.setMapping ' + (mapping ? mapping.app : null));
+        this._onMenusChanged();
+    }
+    hasMenus() { return this._menus.length > 0; }
     searchMenus(mapping, canActivate) {
         globalThis.gmTest.searchGuard = canActivate;
         return mapping?.menus?.length ? [{label: 'mapped ' + mapping.app, children: []}] : [];
     }
+    appMenuSource() { return this._folded ? () => this._folded.items : null; }
     closeAllMenus() {}
     destroy() { globalThis.gmTest.event('shortcuts.destroy'); }
 }
@@ -453,6 +474,7 @@ function reset() {
     t.screenShield.locked = false;
     t.tracker.focus_app = null;
     t.settings.values['enable-fallback-menu'] = true;
+    t.settings.values['hide-app-name'] = false;
     t.appButton = null;
     t.mapping = null;
     t.loads = [];
@@ -620,6 +642,72 @@ test('a shortcut menu keeps the name with fallback off until focus leaves the ap
         assert.equal(t.appButton.visible, true);
         assert.equal(t.appButton.label, 'Desktop');
     }, {daemonFirst: false});
+});
+
+test('a same-app window switch closes the name popup and expires its old app actions', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    const other = makeWindow(app);
+    let quits = 0;
+    app.request_quit = () => quits++;
+    await session(() => {
+        const button = t.appButton;
+        button.menu.isOpen = true;
+        const oldQuit = button.items().at(-1).onActivate;
+        focus(other);
+        assert.equal(button.menu.isOpen, false);
+        focus(main);
+        oldQuit();
+        assert.equal(quits, 0);
+        button.items().at(-1).onActivate();
+        assert.equal(quits, 1);
+    }, {daemonFirst: false});
+});
+
+test('a fold-only mapping suppresses fallback on focus, re-enable and empty daemon updates', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    t.mapping = {app: 'editor', menus: [{label: app.get_name(), items: [{label: 'Relaunch'}]}]};
+    await session(async (_ext, daemon) => {
+        assert.equal(t.events.find(event => event.startsWith('fallback.present ')), 'fallback.present true');
+        toggleFallback(false);
+        assert.equal(t.appButton.visible, true);
+        assert.equal(t.appButton.items()[0].label, 'Relaunch');
+        toggleFallback(true);
+        assert.equal(t.events.at(-1), 'fallback.present true');
+        await connected(daemon, main);
+        daemon.sendTree([], daemon.lastWindowData().request);
+        await until(() => trees().length === 1, 'the empty tree');
+        assert.equal(t.events.at(-1), 'fallback.present true');
+    });
+});
+
+test('a fold-only native tree suppresses fallback and still takes priority over a mapping', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    t.mapping = {app: 'editor', menus: [{label: 'File', items: [{label: 'Save'}]}]};
+    await session(async (_ext, daemon) => {
+        await connected(daemon, main);
+        const label = app.get_name();
+        daemon.sendTree([{label, children: [{label: 'Relaunch'}]}], daemon.lastWindowData().request);
+        await until(() => trees().length > 0, 'the native tree');
+        assert.equal(t.events.at(-1), 'fallback.present true');
+        assert.equal(t.events.filter(e => e.startsWith('shortcuts.setMapping')).at(-1),
+            'shortcuts.setMapping null');
+        assert.equal(t.appButton.items()[0].label, 'Relaunch');
+        toggleFallback(false);
+        assert.equal(t.appButton.visible, true);
+        toggleFallback(true);
+        assert.equal(t.events.at(-1), 'fallback.present true');
+        focus(makeWindow(app));
+        assert.equal(t.events.at(-1), 'fallback.present true', 'cached native tree');
+        t.settings.values['hide-app-name'] = true;
+        t.appButton.menu.isOpen = true;
+        t.settings.emit('changed::hide-app-name');
+        assert.equal(t.appButton.menu.isOpen, false);
+        assert.ok(!t.appButton.items().some(item => item.label === 'Relaunch'));
+        assert.equal(t.events.at(-1), 'fallback.present true');
+    });
 });
 
 // The mapping files are read without blocking the shell

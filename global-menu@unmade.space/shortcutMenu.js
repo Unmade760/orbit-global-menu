@@ -1,22 +1,33 @@
 
+import {partitionAppMenu} from './appMenuPartition.js';
 import {MenuBarButton} from './menuBarButton.js';
 import {addBarButton} from './panelBar.js';
 import {activateActionAfterMenu, sendShortcutAfterMenu} from './keySynth.js';
 
 export class ShortcutMenu {
-	constructor(uuid) {
+	constructor(uuid, onMenusChanged) {
 		this._uuid = uuid;
+		this._onMenusChanged = onMenusChanged;
 		this._buttons = [];
 		this._mapping = null;
+		this._foldName = null;
+		this._window = null;
+		this._mappingVersion = 0;
+		this._appMenuSource = null;
 	}
 
-	setMapping(mapping) {
+	setMapping(mapping, foldName = null, window = null) {
 		// the daemon resends empty trees so rebuilding the same
 		// mapping would close an open menu
-		if (mapping === this._mapping && (mapping === null || this._buttons.length > 0))
+		if (mapping === this._mapping && foldName === this._foldName && window === this._window)
 			return;
 		this._mapping = mapping;
-		const menus = mapping?.menus ?? [];
+		this._foldName = foldName;
+		this._window = window;
+		const version = ++this._mappingVersion;
+		const canActivate = () => version === this._mappingVersion;
+		const {folded, kept: menus} = partitionAppMenu(mapping?.menus ?? [], foldName,
+			menu => menu.label, menu => menu.items);
 		while (this._buttons.length > menus.length)
 			this._buttons.pop().destroy();
 		menus.forEach((menu, index) => {
@@ -29,8 +40,13 @@ export class ShortcutMenu {
 				this._buttons.push(btn);
 			}
 			// a large mapping costs too many actors to build on every focus change
-			btn.setItems(() => this._toSpecs(menu.items));
+			btn.setItems(() => this._toSpecs(menu.items, canActivate));
 		});
+		this._setAppMenu(folded ? () => this._toSpecs(folded.items, canActivate) : null);
+	}
+
+	appMenuSource() {
+		return this._appMenuSource;
 	}
 
 	hasMenus() {
@@ -49,25 +65,39 @@ export class ShortcutMenu {
 	}
 
 	clear() {
+		this._mappingVersion++;
 		this._mapping = null;
+		this._foldName = null;
+		this._window = null;
 		this._buttons.forEach(btn => btn.destroy());
 		this._buttons = [];
+		this._setAppMenu(null);
 	}
 
 	destroy() {
+		this._onMenusChanged = null;
 		this.clear();
 	}
 
+	_setAppMenu(source) {
+		this._appMenuSource = source;
+		this._onMenusChanged?.();
+	}
+
 	_toSpecs(items, canActivate) {
+		const guarded = activate => () => {
+			if (!canActivate || canActivate())
+				activate();
+		};
 		return items.map(item => {
 			if (item.separator)
 				return {separator: true};
 			if (item.items)
 				return {label: item.label, children: this._toSpecs(item.items, canActivate)};
 			if (item.action)
-				return {label: item.label, accel: item.shortcut, onActivate: () => activateActionAfterMenu(item.action, item.target, item.shortcut, canActivate)};
+				return {label: item.label, accel: item.shortcut, onActivate: guarded(() => activateActionAfterMenu(item.action, item.target, item.shortcut, canActivate))};
 			if (item.shortcut)
-				return {label: item.label, accel: item.shortcut, onActivate: () => sendShortcutAfterMenu(item.shortcut, canActivate)};
+				return {label: item.label, accel: item.shortcut, onActivate: guarded(() => sendShortcutAfterMenu(item.shortcut, canActivate))};
 			return {label: item.label, enabled: false};
 		});
 	}

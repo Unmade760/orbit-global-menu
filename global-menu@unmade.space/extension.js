@@ -7,6 +7,7 @@ import Shell from 'gi://Shell';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {joinSections} from './appMenuPartition.js';
 import {AppNameMenu} from './appNameMenu.js';
 import {createManager as createAppearanceManager} from './appearance.js';
 import {DaemonManager} from './daemon.js';
@@ -53,6 +54,7 @@ class MenuBar {
 		this._store = store;
 		this._settings = settings;
 		this._shortcutMapping = null;
+		this._barMenusPresent = false;
 		this._cache = new MenuTreeCache();
 		// drop trees whose request id is stale
 		this._request = null;
@@ -75,6 +77,7 @@ class MenuBar {
 				this.setMenuTree(items);
 			},
 			onOwnerChanged: owner => {
+				this._native.invalidate();
 				if (owner) {
 					this.refresh();
 				} else {
@@ -84,11 +87,9 @@ class MenuBar {
 			},
 		});
 		this._appName = new AppNameMenu(uuid, settings);
-		this._native = new NativeMenu(this._proxy, uuid, source => {
-			this._appName.setAppItems(source);
-			this._syncAppNameVisibility();
-		});
-		this._shortcuts = new ShortcutMenu(uuid);
+		this._native = new NativeMenu(this._proxy, uuid, () => this._syncAppItems());
+		this._native.trackAppButton(this._appName.button);
+		this._shortcuts = new ShortcutMenu(uuid, () => this._syncAppItems());
 
 		this._shellHandlers = [
 			[global.display, global.display.connect('notify::focus-window', () => this.refresh())],
@@ -116,16 +117,18 @@ class MenuBar {
 	setFallback(fallbackMenu) {
 		this._fallback = fallbackMenu;
 		this._fallback?.setBlank(this._blank);
-		this._syncMenuVisibility(this._native.hasMenus() || this._shortcuts.hasMenus());
+		this._syncMenuVisibility(this._barMenusPresent);
 	}
 
 	setMenuTree(items) {
 		if (this._blank)
 			return;
 		const nativeBar = hasBarMenus(items);
-		this._shortcuts.setMapping(nativeBar ? null : this._shortcutMapping);
-		this._native.setItems(items);
-		this._syncMenuVisibility(nativeBar || this._shortcuts.hasMenus());
+		const mapping = nativeBar ? null : this._shortcutMapping;
+		const foldName = this._foldName();
+		this._shortcuts.setMapping(mapping, foldName, this._requestedFocus);
+		this._native.setItems(items, foldName);
+		this._syncMenuVisibility(nativeBar || (mapping?.menus?.length ?? 0) > 0);
 	}
 
 	searchMenus() {
@@ -159,7 +162,13 @@ class MenuBar {
 
 	refresh() {
 		this._request = null;
-		this._requestedFocus = global.display.focus_window;
+		const focus = global.display.focus_window;
+		if (focus !== this._requestedFocus) {
+			this._native.invalidate();
+			this._native.closeAllMenus();
+			this._shortcuts.closeAllMenus();
+		}
+		this._requestedFocus = focus;
 		this._searchTree = null;
 		this._invalidateSearch();
 		this._shortcutMapping = null;
@@ -167,7 +176,9 @@ class MenuBar {
 
 		const focusApp = this._winTracker.focus_app;
 		this._searchApp = focusApp;
-		this._appName.setApp(focusApp);
+		this._appName.setApp(focusApp, focus);
+		if (this._settings.get_boolean('hide-app-name'))
+			this._appName.closeAllMenus();
 		const win = focusApp ? this._menuWindow(focusApp) : null;
 		if (!win) {
 			this._fallback?.setBlank(false);
@@ -194,9 +205,9 @@ class MenuBar {
 		if (cached) {
 			this.setMenuTree(cached);
 		} else if (this._shortcutMapping) {
-			this._shortcuts.setMapping(this._shortcutMapping);
+			this._shortcuts.setMapping(this._shortcutMapping, this._foldName(), focus);
 			this._native.clear();
-			this._syncMenuVisibility(this._shortcuts.hasMenus());
+			this._syncMenuVisibility((this._shortcutMapping.menus?.length ?? 0) > 0);
 		} else {
 			this._showNothing();
 		}
@@ -246,6 +257,7 @@ class MenuBar {
 	}
 
 	_syncMenuVisibility(barMenusPresent) {
+		this._barMenusPresent = barMenusPresent;
 		this._fallback?.setNativeMenusPresent(barMenusPresent);
 		this._syncAppNameVisibility();
 	}
@@ -253,7 +265,21 @@ class MenuBar {
 	_syncAppNameVisibility() {
 		this._appName.setVisible(!this._blank && (this._fallback !== null ||
 			this._native.hasMenus() || this._native.appMenuSource() !== null ||
-			this._shortcuts.hasMenus()));
+			this._shortcuts.hasMenus() || this._shortcuts.appMenuSource() !== null));
+	}
+
+	_syncAppItems() {
+		const sources = [this._native.appMenuSource(), this._shortcuts.appMenuSource()].filter(Boolean);
+		this._appName.setAppItems(sources.length > 0
+			? () => joinSections(sources.map(source => source())) : null);
+		this._syncAppNameVisibility();
+	}
+
+	// a hidden name button must not swallow the app menu
+	_foldName() {
+		if (this._settings.get_boolean('hide-app-name'))
+			return null;
+		return this._winTracker.focus_app?.get_name() ?? null;
 	}
 
 	_menuWindow(app) {
@@ -506,6 +532,7 @@ export default class GlobalMenuExtension extends Extension {
 		this._watch('shortcuts-revision', () => this._reloadStore());
 		this._watch('shortcut-menus-enabled', () => this._menubar.refresh());
 		this._watch('shortcut-disabled-apps', () => this._menubar.refresh());
+		this._watch('hide-app-name', () => this._menubar.refresh());
 		this._watch('debug-shortcut-menus',
 			() => KeySynth.setDebug(this._settings.get_boolean('debug-shortcut-menus')));
 	}
