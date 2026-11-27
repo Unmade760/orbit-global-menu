@@ -92,6 +92,7 @@ export class MenuSearch {
 			x_expand: true,
 		});
 		this._entry.clutter_text.connect('text-changed', () => this._update());
+		this._entry.clutter_text.connect('activate', () => this._activate(this._selected));
 		this._entry.clutter_text.connect('key-press-event', (actor, event) => this._onKeyPress(event));
 		box.add_child(this._entry);
 

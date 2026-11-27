@@ -43,6 +43,7 @@ class Widget {
     add_constraint() {}
     add_child() {}
     connect(signal, handler) { this.signals[signal] = handler; }
+    emit(signal) { this.signals[signal](this); }
     destroy() { globalThis.gmSearchPopup.events.push('destroy'); }
     destroy_all_children() {}
     get_text() { return ''; }
@@ -66,7 +67,7 @@ export const layoutManager = {
 export function pushModal() {
     state.stage.is_grabbed = true;
     state.events.push('push');
-    return state.grab = {get_seat_state: () => state.seatState};
+    return state.grab = {get_seat_state: () => state.seatState, is_revoked: () => false};
 }
 export function popModal(grab) {
     if (grab !== state.grab)
@@ -103,6 +104,22 @@ test('the configured chord closes the popup in modal mode and ignores repeats', 
     assert.equal(state.stage.is_grabbed, false);
     assert.deepEqual(state.events, ['push', 'focus', 'pop', 'destroy']);
     popup.destroy();
+});
+
+test('entry activation runs the selected result once', () => {
+    state.events = [];
+    state.seatState = 3;
+    const popup = new MenuSearch(() => [], 42);
+    popup.open();
+    popup._results = [
+        {onActivate: () => state.events.push('first result')},
+        {onActivate: () => state.events.push('selected result')},
+    ];
+    popup._selected = 1;
+
+    popup._entry.clutter_text.emit('activate');
+
+    assert.deepEqual(state.events, ['push', 'focus', 'pop', 'destroy', 'selected result']);
 });
 
 await run();
