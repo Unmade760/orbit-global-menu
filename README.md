@@ -47,11 +47,27 @@ Skip this unless you want the menus applications export themselves. Without
 it the extension still works, and says so once in the journal instead of
 failing.
 
-Debian and Ubuntu mark the system Python as externally managed (PEP 668), so
-`pip install --user .` fails there with `externally-managed-environment`. On
-those two, build the package and let `apt` install its dependencies.
+### Fedora
+
+```sh
+sudo dnf install git python3-pip python3-setuptools python3-wheel python3-gobject python3-dbus gtk3
+git clone https://github.com/Unmade760/orbit-global-menu.git
+cd orbit-global-menu
+python3 -m pip install --user --no-build-isolation --no-deps .
+```
+
+The trailing dot installs from the current repository directory; do not omit
+it. The flags use the system build tools and avoid downloading dependencies
+already installed through dnf.
+
+Fedora has no `appmenu-gtk3-module`, so GTK 3 apps with an in-window menubar
+stay on the shortcut menu.
 
 ### Debian 13 and Ubuntu 26.04
+
+Debian and Ubuntu mark the system Python as externally managed (PEP 668), so
+`pip install --user .` fails there with `externally-managed-environment`. Build
+the package and let `apt` install its dependencies:
 
 ```sh
 sudo apt install git make python3-setuptools
@@ -67,29 +83,51 @@ sudo apt install ./global-menu_*.deb
 from the next login, which moves their in-window menubar to the panel. Once
 it is installed, `make clean` removes the build files and the `.deb`.
 
-### Fedora
-
-```sh
-sudo dnf install python3-gobject python3-dbus gtk3
-pip install --user .
-```
-
-Run `pip` from the repository. Fedora has no `appmenu-gtk3-module`, so GTK 3
-apps with an in-window menubar stay on the shortcut menu.
-
 ### Arch
 
 ```sh
-sudo pacman -S python-gobject python-dbus gtk3
+sudo pacman -S --needed base-devel git python-setuptools python-wheel
+git clone https://github.com/Unmade760/orbit-global-menu.git
+cd orbit-global-menu
+makepkg -si
 ```
 
-`PKGBUILD` in the repository builds a package from there. It has not been run
-on Arch.
+Run `makepkg` as a regular user. It builds `python-global-menu`, pulls in
+`python-gobject`, `python-dbus`, `gtk3` and `appmenu-gtk-module`, installs the
+package, and loads the GTK module from the next login.
+makepkg fetches the source from GitHub, so it builds the published repository, not local changes in the clone. It has not been run on Arch.
 
 ### After installing
 
-Nothing goes in autostart. The extension starts `global-menu` when nobody owns
-its bus name and stops the process it started when it is disabled.
+Nothing goes in autostart. The extension searches PATH then `~/.local/bin`,
+starts `global-menu` when nobody owns its bus name, and stops the process it
+started when it is disabled.
+
+Log out and back in so the session picks up the installed daemon and
+environment. To start it now without logging out:
+
+```sh
+global-menu &
+```
+
+If `~/.local/bin` is not yet on your PATH, run `~/.local/bin/global-menu &`
+instead.
+
+To check that the daemon is running and owns its bus name:
+
+```sh
+gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.NameHasOwner space.unmade.GlobalMenu
+```
+
+When running, it returns:
+
+```
+(true,)
+```
+
+You can also check the process with `pgrep -l global-menu`. If the daemon is
+absent or only the fallback menu appears, run `global-menu` in a terminal to see
+why it exits, or check the journal with `journalctl -b /usr/bin/gnome-shell`.
 
 On Xorg only, Bamf improves window matching and Keybinder enables the
 Ctrl+Super+Space menu search. Both are optional and do nothing on Wayland. The
