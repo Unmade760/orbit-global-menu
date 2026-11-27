@@ -14,6 +14,7 @@ const APPEARANCE_KEYS = [
 	'popup-corner-radius',
 	'hide-popup-arrow',
 	'hide-app-name',
+	'app-name-width',
 	'button-spacing',
 	'menu-font-size',
 	'bold-app-name',
@@ -161,6 +162,12 @@ export class AppearanceManager {
 		if (fontSize > 0)
 			style += ` font-size: ${fontSize}pt;`;
 		btn.set_style(style);
+
+		if (btn._globalMenuAppName) {
+			const width = s.get_int('app-name-width');
+			// st treats width as a lower bound on the natural size
+			btn.setLabelStyle(width > 0 ? `width: ${width}px; min-width: 0; max-width: ${width}px;` : null);
+		}
 
 		if (s.get_boolean('hide-popup-arrow'))
 			btn.menu.actor.add_style_class_name('global-menu-no-arrow');
@@ -399,6 +406,8 @@ export class AppearanceManager {
 
 	_resetButton(btn) {
 		btn.set_style(null);
+		if (btn._globalMenuAppName)
+			btn.setLabelStyle(null);
 		btn.menu.actor.remove_style_class_name('global-menu-no-arrow');
 		btn.menu.actor.remove_style_class_name('global-menu-accels-held');
 		btn.menu.actor.set_style(null);

@@ -185,6 +185,12 @@ export class AppearancePage {
 		this._settings.bind('hide-app-name', appNameRow, 'active', Gio.SettingsBindFlags.DEFAULT);
 		group.add(appNameRow);
 
+		group.add(this._spinRow({
+			title: _('App name width'),
+			subtitle: _('Width in pixels for app and desktop labels. 0 uses the natural width.'),
+			key: 'app-name-width', lower: 0, upper: 240,
+		}));
+
 		const workspaceRow = new Adw.SwitchRow({
 			title: _('Hide workspace indicator'),
 			subtitle: _('Hides GNOME\'s Activities and workspace pill at the left of the panel'),

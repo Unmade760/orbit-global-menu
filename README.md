@@ -145,6 +145,11 @@ also blur what is behind a popup, which needs
 [Blur My Shell](https://extensions.gnome.org/extension/3193/blur-my-shell/)
 installed and does nothing without it.
 
+Under Appearance → Menu Bar, **App name width** gives the app or desktop
+label a fixed width in pixels so changes to its text keep the following menu
+buttons in place. Long names end in an ellipsis. The default of 0 sizes the
+label to its text.
+
 ## Translations
 
 The preferences window, the fallback menu and the window menu are translated

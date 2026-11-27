@@ -63,17 +63,31 @@ function fakeSettings(values = {}) {
         'blur-popups': false, 'popup-blur-sigma': 30, 'popup-blur-brightness': 1.0,
         'popup-opacity': 65, 'popup-corner-radius': 12, 'hide-popup-arrow': true,
         'button-spacing': 8, 'menu-font-size': 10, 'bold-app-name': true,
-        'hide-workspace-indicator': false, 'hide-app-name': false,
+        'hide-workspace-indicator': false, 'hide-app-name': false, 'app-name-width': 0,
         'shortcut-labels': 'always', 'shortcut-hold-key': 'alt', ...values,
     };
+    const handlers = new Map();
+    let nextId = 1;
     return {
         values: v,
         get_boolean: k => v[k],
         get_int: k => v[k],
         get_double: k => v[k],
         get_string: k => v[k],
-        connect: () => 1,
-        disconnect() {},
+        set_int(key, value) {
+            v[key] = value;
+            for (const {signal, callback} of handlers.values()) {
+                if (signal === `changed::${key}`)
+                    callback();
+            }
+        },
+        connect(signal, callback) {
+            handlers.set(nextId, {signal, callback});
+            return nextId++;
+        },
+        disconnect(id) {
+            handlers.delete(id);
+        },
     };
 }
 
@@ -142,6 +156,9 @@ function fakeButton({appName = false, rtl = false, firstItem = true, nodes = {}}
         },
         set_style(s) {
             this.style = s;
+        },
+        setLabelStyle(style) {
+            this.labelStyle = style;
         },
         get_theme_node: () => nodes.bar ?? node({border: 3, lengths: {'-natural-hpadding': 8}}),
         connect(signal, fn) {
@@ -306,6 +323,29 @@ test('a visible app-name button is left alone', () => {
     assert.equal(btn.container.visible, false, 'hidden by someone else, not restored');
 });
 
+test('the saved app-name width sets a fixed preferred size for that label alone', () => {
+    const {manager, btn} = setup({'app-name-width': 144}, {appName: true});
+    const menu = fakeButton();
+    registerButton(menu);
+    assert.equal(btn.labelStyle, 'width: 144px; min-width: 0; max-width: 144px;');
+    assert.equal(menu.labelStyle, undefined);
+    manager.destroy();
+    assert.equal(btn.labelStyle, null);
+    assert.equal(menu.labelStyle, undefined);
+});
+
+test('the app-name width updates live and zero restores natural sizing', () => {
+    const {manager, btn, settings} = setup({}, {appName: true});
+    assert.equal(btn.labelStyle, null);
+    settings.set_int('app-name-width', 1);
+    assert.equal(btn.labelStyle, 'width: 1px; min-width: 0; max-width: 1px;');
+    settings.set_int('app-name-width', 240);
+    assert.equal(btn.labelStyle, 'width: 240px; min-width: 0; max-width: 240px;');
+    settings.set_int('app-name-width', 0);
+    assert.equal(btn.labelStyle, null);
+    manager.destroy();
+});
+
 for (const scale of [1, 2]) {
     test(`first item text lines up with the title text at scale ${scale}, LTR`, () => {
         globalThis.gmTest.scale = scale;
@@ -419,6 +459,12 @@ test('hide-app-name is a boolean off by default in the schema', () => {
     const xml = readSource('schemas/org.gnome.shell.extensions.global-menu.gschema.xml');
     const key = /<key type="b" name="hide-app-name">\s*<default>(\w+)<\/default>/.exec(xml);
     assert.equal(key?.[1], 'false');
+});
+
+test('app-name-width is an integer with natural sizing as the schema default', () => {
+    const xml = readSource('schemas/org.gnome.shell.extensions.global-menu.gschema.xml');
+    const key = /<key type="i" name="app-name-width">\s*<range min="0" max="240"\/>\s*<default>(\d+)<\/default>/.exec(xml);
+    assert.equal(key?.[1], '0');
 });
 
 // An accel label inside a menu item, as menuBarButton.js adds it

@@ -80,6 +80,10 @@ class MenuBarButton extends PanelMenu.Button {
 		this.accessible_name = text;
 	}
 
+	setLabelStyle(style) {
+		this._titleLabel.set_style(style);
+	}
+
 	setItems(items) {
 		this._itemsSource = items;
 		if (typeof items === 'function') {
