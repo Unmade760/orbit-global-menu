@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: global-menu\n"
 "Report-Msgid-Bugs-To: https://github.com/Unmade760/orbit-global-menu/issues\n"
-"POT-Creation-Date: 2026-11-01 22:44+0500\n"
+"POT-Creation-Date: 2026-11-27 08:59+0530\n"
 "PO-Revision-Date: 2026-11-05 01:33+0500\n"
 "Last-Translator: Mikhail Trusov\n"
 "Language-Team: Russian\n"
@@ -15,6 +15,24 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
 "n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+
+#: global-menu@unmade.space/appNameMenu.js:7
+msgid "Desktop"
+msgstr "Рабочий стол"
+
+#: global-menu@unmade.space/appNameMenu.js:17
+msgid "New Window"
+msgstr "Новое окно"
+
+#: global-menu@unmade.space/appNameMenu.js:21
+#, javascript-format
+msgid "Hide %s"
+msgstr "Скрыть %s"
+
+#: global-menu@unmade.space/appNameMenu.js:27
+#, javascript-format
+msgid "Quit %s"
+msgstr "Завершить %s"
 
 #: global-menu@unmade.space/fallbackMenu.js:116
 msgid "Untitled Folder"
@@ -34,7 +52,7 @@ msgid "All items in the Trash will be permanently deleted."
 msgstr "Все элементы в корзине будут удалены без возможности восстановления."
 
 #: global-menu@unmade.space/fallbackMenu.js:142
-#: global-menu@unmade.space/prefsPages/editorPage.js:232
+#: global-menu@unmade.space/prefsPages/editorPage.js:235
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -66,195 +84,192 @@ msgstr "Переключение между окнами"
 msgid "Window Menu"
 msgstr "Меню окна"
 
-#: global-menu@unmade.space/fallbackMenu.js:314
-msgid "New Window"
-msgstr "Новое окно"
-
-#: global-menu@unmade.space/fallbackMenu.js:318
-#, javascript-format
-msgid "Hide %s"
-msgstr "Скрыть %s"
-
-#: global-menu@unmade.space/fallbackMenu.js:324
-#, javascript-format
-msgid "Quit %s"
-msgstr "Завершить %s"
-
-#: global-menu@unmade.space/fallbackMenu.js:331
-#: global-menu@unmade.space/fallbackMenu.js:433
-msgid "Desktop"
-msgstr "Рабочий стол"
-
-#: global-menu@unmade.space/fallbackMenu.js:336
+#: global-menu@unmade.space/fallbackMenu.js:308
 msgid "File"
 msgstr "Файл"
 
-#: global-menu@unmade.space/fallbackMenu.js:338
+#: global-menu@unmade.space/fallbackMenu.js:310
 msgid "New Folder on Desktop"
 msgstr "Создать папку на рабочем столе"
 
-#: global-menu@unmade.space/fallbackMenu.js:339
+#: global-menu@unmade.space/fallbackMenu.js:311
 msgid "New Tab"
 msgstr "Новая вкладка"
 
-#: global-menu@unmade.space/fallbackMenu.js:340
+#: global-menu@unmade.space/fallbackMenu.js:312
 msgid "Open"
 msgstr "Открыть"
 
-#: global-menu@unmade.space/fallbackMenu.js:342
+#: global-menu@unmade.space/fallbackMenu.js:314
 msgid "Properties"
 msgstr "Свойства"
 
-#: global-menu@unmade.space/fallbackMenu.js:344
+#: global-menu@unmade.space/fallbackMenu.js:316
 msgid "Show Desktop"
 msgstr "Показать рабочий стол"
 
-#: global-menu@unmade.space/fallbackMenu.js:346
+#: global-menu@unmade.space/fallbackMenu.js:318
 msgid "Close Window"
 msgstr "Закрыть окно"
 
-#: global-menu@unmade.space/fallbackMenu.js:350
+#: global-menu@unmade.space/fallbackMenu.js:322
 msgid "Edit"
 msgstr "Правка"
 
-#: global-menu@unmade.space/fallbackMenu.js:352
+#: global-menu@unmade.space/fallbackMenu.js:324
 msgid "Undo"
 msgstr "Отменить"
 
-#: global-menu@unmade.space/fallbackMenu.js:353
+#: global-menu@unmade.space/fallbackMenu.js:325
 msgid "Redo"
 msgstr "Повторить"
 
-#: global-menu@unmade.space/fallbackMenu.js:355
+#: global-menu@unmade.space/fallbackMenu.js:327
 msgid "Cut"
 msgstr "Вырезать"
 
-#: global-menu@unmade.space/fallbackMenu.js:356
+#: global-menu@unmade.space/fallbackMenu.js:328
 msgid "Copy"
 msgstr "Копировать"
 
-#: global-menu@unmade.space/fallbackMenu.js:357
+#: global-menu@unmade.space/fallbackMenu.js:329
 msgid "Paste"
 msgstr "Вставить"
 
-#: global-menu@unmade.space/fallbackMenu.js:358
+#: global-menu@unmade.space/fallbackMenu.js:330
 msgid "Delete"
 msgstr "Удалить"
 
-#: global-menu@unmade.space/fallbackMenu.js:360
+#: global-menu@unmade.space/fallbackMenu.js:332
 msgid "Select All"
 msgstr "Выделить всё"
 
-#: global-menu@unmade.space/fallbackMenu.js:362
+#: global-menu@unmade.space/fallbackMenu.js:334
 msgid "Take Screenshot"
 msgstr "Сделать снимок экрана"
 
-#: global-menu@unmade.space/fallbackMenu.js:363
+#: global-menu@unmade.space/fallbackMenu.js:335
 msgid "Screenshot of Window"
 msgstr "Снимок окна"
 
-#: global-menu@unmade.space/fallbackMenu.js:364
+#: global-menu@unmade.space/fallbackMenu.js:336
 msgid "Screenshot of Area"
 msgstr "Снимок области экрана"
 
-#: global-menu@unmade.space/fallbackMenu.js:368
+#: global-menu@unmade.space/fallbackMenu.js:340
 msgid "Go"
 msgstr "Переход"
 
-#: global-menu@unmade.space/fallbackMenu.js:370
+#: global-menu@unmade.space/fallbackMenu.js:342
 msgid "Back"
 msgstr "Назад"
 
-#: global-menu@unmade.space/fallbackMenu.js:371
+#: global-menu@unmade.space/fallbackMenu.js:343
 msgid "Forward"
 msgstr "Вперёд"
 
-#: global-menu@unmade.space/fallbackMenu.js:373
+#: global-menu@unmade.space/fallbackMenu.js:345
 msgid "Next Workspace"
 msgstr "Следующая рабочая область"
 
-#: global-menu@unmade.space/fallbackMenu.js:374
+#: global-menu@unmade.space/fallbackMenu.js:346
 msgid "Previous Workspace"
 msgstr "Предыдущая рабочая область"
 
-#: global-menu@unmade.space/fallbackMenu.js:375
+#: global-menu@unmade.space/fallbackMenu.js:347
 msgid "First Workspace"
 msgstr "Первая рабочая область"
 
-#: global-menu@unmade.space/fallbackMenu.js:379
+#: global-menu@unmade.space/fallbackMenu.js:351
 msgid "Window"
 msgstr "Окно"
 
-#: global-menu@unmade.space/fallbackMenu.js:383
+#: global-menu@unmade.space/fallbackMenu.js:355
 msgid "System"
 msgstr "Система"
 
-#: global-menu@unmade.space/fallbackMenu.js:386
+#: global-menu@unmade.space/fallbackMenu.js:358
 msgid "Show Applications"
 msgstr "Показать приложения"
 
-#: global-menu@unmade.space/fallbackMenu.js:387
+#: global-menu@unmade.space/fallbackMenu.js:359
 msgid "Show Notifications"
 msgstr "Показать уведомления"
 
-#: global-menu@unmade.space/fallbackMenu.js:389
+#: global-menu@unmade.space/fallbackMenu.js:361
 msgid "Open Files"
 msgstr "Открыть файлы"
 
-#: global-menu@unmade.space/fallbackMenu.js:390
+#: global-menu@unmade.space/fallbackMenu.js:362
 msgid "Settings"
 msgstr "Параметры"
 
-#: global-menu@unmade.space/fallbackMenu.js:392
+#: global-menu@unmade.space/fallbackMenu.js:364
 msgid "Empty Trash…"
 msgstr "Очистить корзину…"
 
-#: global-menu@unmade.space/fallbackMenu.js:394
+#: global-menu@unmade.space/fallbackMenu.js:366
 msgid "Lock Screen"
 msgstr "Заблокировать экран"
 
-#: global-menu@unmade.space/fallbackMenu.js:395
+#: global-menu@unmade.space/fallbackMenu.js:367
 msgid "Suspend"
 msgstr "Режим ожидания"
 
-#: global-menu@unmade.space/fallbackMenu.js:396
+#: global-menu@unmade.space/fallbackMenu.js:368
 msgid "Hibernate"
 msgstr "Режим гибернации"
 
-#: global-menu@unmade.space/fallbackMenu.js:398
+#: global-menu@unmade.space/fallbackMenu.js:370
 msgid "Log Out"
 msgstr "Выйти из системы"
 
-#: global-menu@unmade.space/fallbackMenu.js:399
+#: global-menu@unmade.space/fallbackMenu.js:371
 msgid "Power Off / Restart"
 msgstr "Выключить / перезагрузить"
 
-#: global-menu@unmade.space/prefs.js:16
+#: global-menu@unmade.space/menuSearch.js:90
+#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:16
+#, fuzzy
+msgid "Search the menus"
+msgstr "Меню сочетаний клавиш"
+
+#: global-menu@unmade.space/menuSearch.js:179
+msgid "This app has no menus to search"
+msgstr ""
+
+#: global-menu@unmade.space/menuSearch.js:181
+msgid "No menu item matches"
+msgstr ""
+
+#: global-menu@unmade.space/prefs.js:17
 msgid "General"
 msgstr "Общие"
 
-#: global-menu@unmade.space/prefs.js:17
+#: global-menu@unmade.space/prefs.js:18
 #: global-menu@unmade.space/prefsPages/editorPage.js:103
 msgid "Menus"
 msgstr "Меню"
 
-#: global-menu@unmade.space/prefs.js:21
+#: global-menu@unmade.space/prefs.js:22
 msgid "Fallback menu"
 msgstr "Запасное меню"
 
-#: global-menu@unmade.space/prefs.js:22
+#: global-menu@unmade.space/prefs.js:23
 msgid ""
-"Show a generic app name, File, Edit, Go and Window menu for apps that have "
-"none of their own"
+"Show generic menus when no app-provided menu bar or shortcut menus are "
+"available"
 msgstr ""
-"Показывать общее название приложения и меню «Файл», «Правка», «Переход» и "
-"«Окно» для приложений без собственных меню"
 
 #: global-menu@unmade.space/prefs.js:28
+msgid "Desktop label (leave empty for the default)"
+msgstr ""
+
+#: global-menu@unmade.space/prefs.js:33
 msgid "Shortcut menus"
 msgstr "Меню сочетаний клавиш"
 
-#: global-menu@unmade.space/prefs.js:29
+#: global-menu@unmade.space/prefs.js:34
 msgid ""
 "For supported apps without a menu of their own, show curated menus that send "
 "the app's real keyboard shortcuts"
@@ -262,15 +277,15 @@ msgstr ""
 "Для поддерживаемых приложений без собственных меню показывать подготовленные "
 "меню, использующие настоящие сочетания клавиш приложения"
 
-#: global-menu@unmade.space/prefs.js:34
+#: global-menu@unmade.space/prefs.js:41
 msgid "Development"
 msgstr "Разработка"
 
-#: global-menu@unmade.space/prefs.js:38
+#: global-menu@unmade.space/prefs.js:45
 msgid "Debug shortcut menus"
 msgstr "Отладка меню сочетаний клавиш"
 
-#: global-menu@unmade.space/prefs.js:39
+#: global-menu@unmade.space/prefs.js:46
 msgid "Log shortcut-menu resolution and key synthesis to the journal"
 msgstr ""
 "Записывать выбор меню сочетаний клавиш и эмуляцию нажатий клавиш в системный "
@@ -429,10 +444,18 @@ msgid "Removes the focused app's name button from the bar"
 msgstr "Убирает кнопку с названием активного приложения с панели"
 
 #: global-menu@unmade.space/prefsPages/appearancePage.js:189
+msgid "App name width"
+msgstr ""
+
+#: global-menu@unmade.space/prefsPages/appearancePage.js:190
+msgid "Width in pixels for app and desktop labels. 0 uses the natural width."
+msgstr ""
+
+#: global-menu@unmade.space/prefsPages/appearancePage.js:195
 msgid "Hide workspace indicator"
 msgstr "Скрыть индикатор рабочих областей"
 
-#: global-menu@unmade.space/prefsPages/appearancePage.js:190
+#: global-menu@unmade.space/prefsPages/appearancePage.js:196
 msgid "Hides GNOME's Activities and workspace pill at the left of the panel"
 msgstr ""
 "Скрывает кнопку «Обзор» GNOME и индикатор рабочих областей слева на панели"
@@ -584,6 +607,7 @@ msgid "Label"
 msgstr "Название"
 
 #: global-menu@unmade.space/prefsPages/editorPage.js:192
+#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:12
 msgid "Disabled"
 msgstr "Отключено"
 
@@ -591,15 +615,15 @@ msgstr "Отключено"
 msgid "(unnamed item)"
 msgstr "(пункт без названия)"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:229
+#: global-menu@unmade.space/prefsPages/editorPage.js:232
 msgid "Rename Menu"
 msgstr "Переименовать меню"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:233
+#: global-menu@unmade.space/prefsPages/editorPage.js:236
 msgid "Rename"
 msgstr "Переименовать"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:273
+#: global-menu@unmade.space/prefsPages/editorPage.js:276
 #, javascript-format
 msgid "Saved, but %d item had a problem: %s"
 msgid_plural "Saved, but %d items had problems: %s"
@@ -607,14 +631,18 @@ msgstr[0] "Сохранено, но у %d пункта возникла проб
 msgstr[1] "Сохранено, но у %d пунктов возникли проблемы: %s"
 msgstr[2] "Сохранено, но у %d пунктов возникли проблемы: %s"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:276
+#: global-menu@unmade.space/prefsPages/editorPage.js:279
 msgid "Saved"
 msgstr "Сохранено"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:285
+#: global-menu@unmade.space/prefsPages/editorPage.js:288
 #, javascript-format
 msgid "Could not delete: %s"
 msgstr "Не удалось удалить: %s"
+
+#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:19
+msgid "Find a command in the focused app's menus by typing its name"
+msgstr ""
 
 #: global-menu@unmade.space/prefsPages/shortcutCapture.js:32
 msgid "Set Shortcut"
@@ -703,3 +731,10 @@ msgstr "Переместить на монитор справа"
 #: global-menu@unmade.space/windowActions.js:31
 msgid "Close"
 msgstr "Закрыть"
+
+#~ msgid ""
+#~ "Show a generic app name, File, Edit, Go and Window menu for apps that "
+#~ "have none of their own"
+#~ msgstr ""
+#~ "Показывать общее название приложения и меню «Файл», «Правка», «Переход» и "
+#~ "«Окно» для приложений без собственных меню"

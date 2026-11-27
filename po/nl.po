@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: global-menu\n"
 "Report-Msgid-Bugs-To: https://github.com/Unmade760/orbit-global-menu/issues\n"
-"POT-Creation-Date: 2026-11-06 17:47+0530\n"
+"POT-Creation-Date: 2026-11-27 08:59+0530\n"
 "PO-Revision-Date: 2026-11-10 10:36+0100\n"
 "Last-Translator: Heimen Stoffels <vistausss@fastmail.com>\n"
 "Language-Team: \n"
@@ -18,6 +18,24 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "X-Generator: Poedit 3.10\n"
+
+#: global-menu@unmade.space/appNameMenu.js:7
+msgid "Desktop"
+msgstr "Bureaublad"
+
+#: global-menu@unmade.space/appNameMenu.js:17
+msgid "New Window"
+msgstr "Nieuw venster"
+
+#: global-menu@unmade.space/appNameMenu.js:21
+#, javascript-format
+msgid "Hide %s"
+msgstr "%s verbergen"
+
+#: global-menu@unmade.space/appNameMenu.js:27
+#, javascript-format
+msgid "Quit %s"
+msgstr "%s afsluiten"
 
 #: global-menu@unmade.space/fallbackMenu.js:116
 msgid "Untitled Folder"
@@ -69,195 +87,192 @@ msgstr "Wisselen van venster"
 msgid "Window Menu"
 msgstr "Venstermenu"
 
-#: global-menu@unmade.space/fallbackMenu.js:314
-msgid "New Window"
-msgstr "Nieuw venster"
-
-#: global-menu@unmade.space/fallbackMenu.js:318
-#, javascript-format
-msgid "Hide %s"
-msgstr "%s verbergen"
-
-#: global-menu@unmade.space/fallbackMenu.js:324
-#, javascript-format
-msgid "Quit %s"
-msgstr "%s afsluiten"
-
-#: global-menu@unmade.space/fallbackMenu.js:331
-#: global-menu@unmade.space/fallbackMenu.js:433
-msgid "Desktop"
-msgstr "Bureaublad"
-
-#: global-menu@unmade.space/fallbackMenu.js:336
+#: global-menu@unmade.space/fallbackMenu.js:308
 msgid "File"
 msgstr "Bestand"
 
-#: global-menu@unmade.space/fallbackMenu.js:338
+#: global-menu@unmade.space/fallbackMenu.js:310
 msgid "New Folder on Desktop"
 msgstr "Nieuwe map op bureaublad"
 
-#: global-menu@unmade.space/fallbackMenu.js:339
+#: global-menu@unmade.space/fallbackMenu.js:311
 msgid "New Tab"
 msgstr "Nieuw tabblad"
 
-#: global-menu@unmade.space/fallbackMenu.js:340
+#: global-menu@unmade.space/fallbackMenu.js:312
 msgid "Open"
 msgstr "Openen"
 
-#: global-menu@unmade.space/fallbackMenu.js:342
+#: global-menu@unmade.space/fallbackMenu.js:314
 msgid "Properties"
 msgstr "Eigenschappen"
 
-#: global-menu@unmade.space/fallbackMenu.js:344
+#: global-menu@unmade.space/fallbackMenu.js:316
 msgid "Show Desktop"
 msgstr "Bureaublad tonen"
 
-#: global-menu@unmade.space/fallbackMenu.js:346
+#: global-menu@unmade.space/fallbackMenu.js:318
 msgid "Close Window"
 msgstr "Venster sluiten"
 
-#: global-menu@unmade.space/fallbackMenu.js:350
+#: global-menu@unmade.space/fallbackMenu.js:322
 msgid "Edit"
 msgstr "Bewerken"
 
-#: global-menu@unmade.space/fallbackMenu.js:352
+#: global-menu@unmade.space/fallbackMenu.js:324
 msgid "Undo"
 msgstr "Ongedaan maken"
 
-#: global-menu@unmade.space/fallbackMenu.js:353
+#: global-menu@unmade.space/fallbackMenu.js:325
 msgid "Redo"
 msgstr "Opnieuw uitvoeren"
 
-#: global-menu@unmade.space/fallbackMenu.js:355
+#: global-menu@unmade.space/fallbackMenu.js:327
 msgid "Cut"
 msgstr "Knippen"
 
-#: global-menu@unmade.space/fallbackMenu.js:356
+#: global-menu@unmade.space/fallbackMenu.js:328
 msgid "Copy"
 msgstr "Kopiëren"
 
-#: global-menu@unmade.space/fallbackMenu.js:357
+#: global-menu@unmade.space/fallbackMenu.js:329
 msgid "Paste"
 msgstr "Plakken"
 
-#: global-menu@unmade.space/fallbackMenu.js:358
+#: global-menu@unmade.space/fallbackMenu.js:330
 msgid "Delete"
 msgstr "Verwijderen"
 
-#: global-menu@unmade.space/fallbackMenu.js:360
+#: global-menu@unmade.space/fallbackMenu.js:332
 msgid "Select All"
 msgstr "Alles selecteren"
 
-#: global-menu@unmade.space/fallbackMenu.js:362
+#: global-menu@unmade.space/fallbackMenu.js:334
 msgid "Take Screenshot"
 msgstr "Schermfoto maken"
 
-#: global-menu@unmade.space/fallbackMenu.js:363
+#: global-menu@unmade.space/fallbackMenu.js:335
 msgid "Screenshot of Window"
 msgstr "Schermfoto van venster maken"
 
-#: global-menu@unmade.space/fallbackMenu.js:364
+#: global-menu@unmade.space/fallbackMenu.js:336
 msgid "Screenshot of Area"
 msgstr "Schermfoto van gebied maken"
 
-#: global-menu@unmade.space/fallbackMenu.js:368
+#: global-menu@unmade.space/fallbackMenu.js:340
 msgid "Go"
 msgstr "Ga"
 
-#: global-menu@unmade.space/fallbackMenu.js:370
+#: global-menu@unmade.space/fallbackMenu.js:342
 msgid "Back"
 msgstr "Terug"
 
-#: global-menu@unmade.space/fallbackMenu.js:371
+#: global-menu@unmade.space/fallbackMenu.js:343
 msgid "Forward"
 msgstr "Vooruit"
 
-#: global-menu@unmade.space/fallbackMenu.js:373
+#: global-menu@unmade.space/fallbackMenu.js:345
 msgid "Next Workspace"
 msgstr "Volgend werkblad"
 
-#: global-menu@unmade.space/fallbackMenu.js:374
+#: global-menu@unmade.space/fallbackMenu.js:346
 msgid "Previous Workspace"
 msgstr "Vorig werkblad"
 
-#: global-menu@unmade.space/fallbackMenu.js:375
+#: global-menu@unmade.space/fallbackMenu.js:347
 msgid "First Workspace"
 msgstr "Eerste werkblad"
 
-#: global-menu@unmade.space/fallbackMenu.js:379
+#: global-menu@unmade.space/fallbackMenu.js:351
 msgid "Window"
 msgstr "Venster"
 
-#: global-menu@unmade.space/fallbackMenu.js:383
+#: global-menu@unmade.space/fallbackMenu.js:355
 msgid "System"
 msgstr "Systeem"
 
-#: global-menu@unmade.space/fallbackMenu.js:386
+#: global-menu@unmade.space/fallbackMenu.js:358
 msgid "Show Applications"
 msgstr "Toepassingen tonen"
 
-#: global-menu@unmade.space/fallbackMenu.js:387
+#: global-menu@unmade.space/fallbackMenu.js:359
 msgid "Show Notifications"
 msgstr "Meldingen tonen"
 
-#: global-menu@unmade.space/fallbackMenu.js:389
+#: global-menu@unmade.space/fallbackMenu.js:361
 msgid "Open Files"
 msgstr "Bestanden openen"
 
-#: global-menu@unmade.space/fallbackMenu.js:390
+#: global-menu@unmade.space/fallbackMenu.js:362
 msgid "Settings"
 msgstr "Voorkeuren"
 
-#: global-menu@unmade.space/fallbackMenu.js:392
+#: global-menu@unmade.space/fallbackMenu.js:364
 msgid "Empty Trash…"
 msgstr "Prullenbak legen…"
 
-#: global-menu@unmade.space/fallbackMenu.js:394
+#: global-menu@unmade.space/fallbackMenu.js:366
 msgid "Lock Screen"
 msgstr "Scherm vergrendelen"
 
-#: global-menu@unmade.space/fallbackMenu.js:395
+#: global-menu@unmade.space/fallbackMenu.js:367
 msgid "Suspend"
 msgstr "Pauzestand"
 
-#: global-menu@unmade.space/fallbackMenu.js:396
+#: global-menu@unmade.space/fallbackMenu.js:368
 msgid "Hibernate"
 msgstr "Slaapstand"
 
-#: global-menu@unmade.space/fallbackMenu.js:398
+#: global-menu@unmade.space/fallbackMenu.js:370
 msgid "Log Out"
 msgstr "Afmelden"
 
-#: global-menu@unmade.space/fallbackMenu.js:399
+#: global-menu@unmade.space/fallbackMenu.js:371
 msgid "Power Off / Restart"
 msgstr "Uitschakelen/Herstarten"
 
-#: global-menu@unmade.space/prefs.js:16
+#: global-menu@unmade.space/menuSearch.js:90
+#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:16
+#, fuzzy
+msgid "Search the menus"
+msgstr "Sneltoetsmenu's"
+
+#: global-menu@unmade.space/menuSearch.js:179
+msgid "This app has no menus to search"
+msgstr ""
+
+#: global-menu@unmade.space/menuSearch.js:181
+msgid "No menu item matches"
+msgstr ""
+
+#: global-menu@unmade.space/prefs.js:17
 msgid "General"
 msgstr "Algemeen"
 
-#: global-menu@unmade.space/prefs.js:17
+#: global-menu@unmade.space/prefs.js:18
 #: global-menu@unmade.space/prefsPages/editorPage.js:103
 msgid "Menus"
 msgstr "Menu's"
 
-#: global-menu@unmade.space/prefs.js:21
+#: global-menu@unmade.space/prefs.js:22
 msgid "Fallback menu"
 msgstr "Terugvalmenu"
 
-#: global-menu@unmade.space/prefs.js:22
+#: global-menu@unmade.space/prefs.js:23
 msgid ""
-"Show a generic app name, File, Edit, Go and Window menu for apps that have "
-"none of their own"
+"Show generic menus when no app-provided menu bar or shortcut menus are "
+"available"
 msgstr ""
-"Toon een menu met de toepassingsnaam, ‘Bestand’, ‘Bewerken’, ‘Ga’ en "
-"‘Venster’ voor toepassingen die geen eigen menu aanleveren"
 
 #: global-menu@unmade.space/prefs.js:28
+msgid "Desktop label (leave empty for the default)"
+msgstr ""
+
+#: global-menu@unmade.space/prefs.js:33
 msgid "Shortcut menus"
 msgstr "Sneltoetsmenu's"
 
-#: global-menu@unmade.space/prefs.js:29
+#: global-menu@unmade.space/prefs.js:34
 msgid ""
 "For supported apps without a menu of their own, show curated menus that send "
 "the app's real keyboard shortcuts"
@@ -265,15 +280,15 @@ msgstr ""
 "Toon menu's met de sneltoetsen van een toepassing indien ze geen eigen "
 "sneltoetsmenu hebben"
 
-#: global-menu@unmade.space/prefs.js:34
+#: global-menu@unmade.space/prefs.js:41
 msgid "Development"
 msgstr "Ontwikkeling"
 
-#: global-menu@unmade.space/prefs.js:38
+#: global-menu@unmade.space/prefs.js:45
 msgid "Debug shortcut menus"
 msgstr "Foutopsporing in sneltoetsmenu's"
 
-#: global-menu@unmade.space/prefs.js:39
+#: global-menu@unmade.space/prefs.js:46
 msgid "Log shortcut-menu resolution and key synthesis to the journal"
 msgstr "Leg alles omtrent het sneltoetsmenu vast in het logboek"
 
@@ -429,10 +444,18 @@ msgid "Removes the focused app's name button from the bar"
 msgstr "Toon de naam van de gefocuste toepassing niet op de balk"
 
 #: global-menu@unmade.space/prefsPages/appearancePage.js:189
+msgid "App name width"
+msgstr ""
+
+#: global-menu@unmade.space/prefsPages/appearancePage.js:190
+msgid "Width in pixels for app and desktop labels. 0 uses the natural width."
+msgstr ""
+
+#: global-menu@unmade.space/prefsPages/appearancePage.js:195
 msgid "Hide workspace indicator"
 msgstr "Werkbladindicator verbergen"
 
-#: global-menu@unmade.space/prefsPages/appearancePage.js:190
+#: global-menu@unmade.space/prefsPages/appearancePage.js:196
 msgid "Hides GNOME's Activities and workspace pill at the left of the panel"
 msgstr ""
 "Verberg GNOME's activiteiten- en werkbladindicator aan de linkerkant van het "
@@ -581,6 +604,7 @@ msgid "Label"
 msgstr "Label"
 
 #: global-menu@unmade.space/prefsPages/editorPage.js:192
+#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:12
 msgid "Disabled"
 msgstr "Uitgeschakeld"
 
@@ -611,6 +635,10 @@ msgstr "Opgeslagen"
 #, javascript-format
 msgid "Could not delete: %s"
 msgstr "Verwijderen mislukt: %s"
+
+#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:19
+msgid "Find a command in the focused app's menus by typing its name"
+msgstr ""
 
 #: global-menu@unmade.space/prefsPages/shortcutCapture.js:32
 msgid "Set Shortcut"
@@ -699,3 +727,10 @@ msgstr "Naar rechter beeldscherm verplaatsen"
 #: global-menu@unmade.space/windowActions.js:31
 msgid "Close"
 msgstr "Sluiten"
+
+#~ msgid ""
+#~ "Show a generic app name, File, Edit, Go and Window menu for apps that "
+#~ "have none of their own"
+#~ msgstr ""
+#~ "Toon een menu met de toepassingsnaam, ‘Bestand’, ‘Bewerken’, ‘Ga’ en "
+#~ "‘Venster’ voor toepassingen die geen eigen menu aanleveren"

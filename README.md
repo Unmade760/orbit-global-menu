@@ -192,6 +192,12 @@ menus. **Desktop label** changes the button text shown when no app is focused.
 Clear the field to use the translated default, **Desktop**. Applications holds
 the mapping list and its editor.
 
+When an exported menu or a shortcut mapping has a single top-level menu named
+after the focused app and that menu has items, its separate button goes away
+and its items move into the app-name menu, after any GTK app menu and before
+New Window, Hide and Quit. With **Hide App Name** on, the menu keeps its own
+button.
+
 Appearance covers popup translucency, corner radius, the pointer arrow, button
 spacing, font size, and whether the workspace pill stays in the panel. It can
 also blur what is behind a popup, which needs

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: global-menu\n"
 "Report-Msgid-Bugs-To: https://github.com/Unmade760/orbit-global-menu/issues\n"
-"POT-Creation-Date: 2026-11-01 22:44+0500\n"
+"POT-Creation-Date: 2026-11-27 08:59+0530\n"
 "PO-Revision-Date: 2026-11-19 03:17+0100\n"
 "Last-Translator: Pedro Flores\n"
 "Language-Team: Spanish\n"
@@ -14,6 +14,24 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: global-menu@unmade.space/appNameMenu.js:7
+msgid "Desktop"
+msgstr "Escritorio"
+
+#: global-menu@unmade.space/appNameMenu.js:17
+msgid "New Window"
+msgstr "Ventana nueva"
+
+#: global-menu@unmade.space/appNameMenu.js:21
+#, javascript-format
+msgid "Hide %s"
+msgstr "Ocultar %s"
+
+#: global-menu@unmade.space/appNameMenu.js:27
+#, javascript-format
+msgid "Quit %s"
+msgstr "Salir de %s"
 
 #: global-menu@unmade.space/fallbackMenu.js:116
 msgid "Untitled Folder"
@@ -33,7 +51,7 @@ msgid "All items in the Trash will be permanently deleted."
 msgstr "Todos los elementos de la papelera se eliminarán permanentemente."
 
 #: global-menu@unmade.space/fallbackMenu.js:142
-#: global-menu@unmade.space/prefsPages/editorPage.js:232
+#: global-menu@unmade.space/prefsPages/editorPage.js:235
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -65,195 +83,192 @@ msgstr "Alternar entre ventanas"
 msgid "Window Menu"
 msgstr "Menú de la ventana"
 
-#: global-menu@unmade.space/fallbackMenu.js:314
-msgid "New Window"
-msgstr "Ventana nueva"
-
-#: global-menu@unmade.space/fallbackMenu.js:318
-#, javascript-format
-msgid "Hide %s"
-msgstr "Ocultar %s"
-
-#: global-menu@unmade.space/fallbackMenu.js:324
-#, javascript-format
-msgid "Quit %s"
-msgstr "Salir de %s"
-
-#: global-menu@unmade.space/fallbackMenu.js:331
-#: global-menu@unmade.space/fallbackMenu.js:433
-msgid "Desktop"
-msgstr "Escritorio"
-
-#: global-menu@unmade.space/fallbackMenu.js:336
+#: global-menu@unmade.space/fallbackMenu.js:308
 msgid "File"
 msgstr "Archivo"
 
-#: global-menu@unmade.space/fallbackMenu.js:338
+#: global-menu@unmade.space/fallbackMenu.js:310
 msgid "New Folder on Desktop"
 msgstr "Carpeta nueva en el escritorio"
 
-#: global-menu@unmade.space/fallbackMenu.js:339
+#: global-menu@unmade.space/fallbackMenu.js:311
 msgid "New Tab"
 msgstr "Pestaña nueva"
 
-#: global-menu@unmade.space/fallbackMenu.js:340
+#: global-menu@unmade.space/fallbackMenu.js:312
 msgid "Open"
 msgstr "Abrir"
 
-#: global-menu@unmade.space/fallbackMenu.js:342
+#: global-menu@unmade.space/fallbackMenu.js:314
 msgid "Properties"
 msgstr "Propiedades"
 
-#: global-menu@unmade.space/fallbackMenu.js:344
+#: global-menu@unmade.space/fallbackMenu.js:316
 msgid "Show Desktop"
 msgstr "Mostrar escritorio"
 
-#: global-menu@unmade.space/fallbackMenu.js:346
+#: global-menu@unmade.space/fallbackMenu.js:318
 msgid "Close Window"
 msgstr "Cerrar ventana"
 
-#: global-menu@unmade.space/fallbackMenu.js:350
+#: global-menu@unmade.space/fallbackMenu.js:322
 msgid "Edit"
 msgstr "Editar"
 
-#: global-menu@unmade.space/fallbackMenu.js:352
+#: global-menu@unmade.space/fallbackMenu.js:324
 msgid "Undo"
 msgstr "Deshacer"
 
-#: global-menu@unmade.space/fallbackMenu.js:353
+#: global-menu@unmade.space/fallbackMenu.js:325
 msgid "Redo"
 msgstr "Rehacer"
 
-#: global-menu@unmade.space/fallbackMenu.js:355
+#: global-menu@unmade.space/fallbackMenu.js:327
 msgid "Cut"
 msgstr "Cortar"
 
-#: global-menu@unmade.space/fallbackMenu.js:356
+#: global-menu@unmade.space/fallbackMenu.js:328
 msgid "Copy"
 msgstr "Copiar"
 
-#: global-menu@unmade.space/fallbackMenu.js:357
+#: global-menu@unmade.space/fallbackMenu.js:329
 msgid "Paste"
 msgstr "Pegar"
 
-#: global-menu@unmade.space/fallbackMenu.js:358
+#: global-menu@unmade.space/fallbackMenu.js:330
 msgid "Delete"
 msgstr "Eliminar"
 
-#: global-menu@unmade.space/fallbackMenu.js:360
+#: global-menu@unmade.space/fallbackMenu.js:332
 msgid "Select All"
 msgstr "Seleccionar todo"
 
-#: global-menu@unmade.space/fallbackMenu.js:362
+#: global-menu@unmade.space/fallbackMenu.js:334
 msgid "Take Screenshot"
 msgstr "Hacer captura de pantalla"
 
-#: global-menu@unmade.space/fallbackMenu.js:363
+#: global-menu@unmade.space/fallbackMenu.js:335
 msgid "Screenshot of Window"
 msgstr "Captura de la ventana"
 
-#: global-menu@unmade.space/fallbackMenu.js:364
+#: global-menu@unmade.space/fallbackMenu.js:336
 msgid "Screenshot of Area"
 msgstr "Captura de un área"
 
-#: global-menu@unmade.space/fallbackMenu.js:368
+#: global-menu@unmade.space/fallbackMenu.js:340
 msgid "Go"
 msgstr "Ir"
 
-#: global-menu@unmade.space/fallbackMenu.js:370
+#: global-menu@unmade.space/fallbackMenu.js:342
 msgid "Back"
 msgstr "Atrás"
 
-#: global-menu@unmade.space/fallbackMenu.js:371
+#: global-menu@unmade.space/fallbackMenu.js:343
 msgid "Forward"
 msgstr "Adelante"
 
-#: global-menu@unmade.space/fallbackMenu.js:373
+#: global-menu@unmade.space/fallbackMenu.js:345
 msgid "Next Workspace"
 msgstr "Área de trabajo siguiente"
 
-#: global-menu@unmade.space/fallbackMenu.js:374
+#: global-menu@unmade.space/fallbackMenu.js:346
 msgid "Previous Workspace"
 msgstr "Área de trabajo anterior"
 
-#: global-menu@unmade.space/fallbackMenu.js:375
+#: global-menu@unmade.space/fallbackMenu.js:347
 msgid "First Workspace"
 msgstr "Primera área de trabajo"
 
-#: global-menu@unmade.space/fallbackMenu.js:379
+#: global-menu@unmade.space/fallbackMenu.js:351
 msgid "Window"
 msgstr "Ventana"
 
-#: global-menu@unmade.space/fallbackMenu.js:383
+#: global-menu@unmade.space/fallbackMenu.js:355
 msgid "System"
 msgstr "Sistema"
 
-#: global-menu@unmade.space/fallbackMenu.js:386
+#: global-menu@unmade.space/fallbackMenu.js:358
 msgid "Show Applications"
 msgstr "Mostrar aplicaciones"
 
-#: global-menu@unmade.space/fallbackMenu.js:387
+#: global-menu@unmade.space/fallbackMenu.js:359
 msgid "Show Notifications"
 msgstr "Mostrar notificaciones"
 
-#: global-menu@unmade.space/fallbackMenu.js:389
+#: global-menu@unmade.space/fallbackMenu.js:361
 msgid "Open Files"
 msgstr "Abrir gestor de archivos"
 
-#: global-menu@unmade.space/fallbackMenu.js:390
+#: global-menu@unmade.space/fallbackMenu.js:362
 msgid "Settings"
 msgstr "Configuración"
 
-#: global-menu@unmade.space/fallbackMenu.js:392
+#: global-menu@unmade.space/fallbackMenu.js:364
 msgid "Empty Trash…"
 msgstr "Vaciar papelera…"
 
-#: global-menu@unmade.space/fallbackMenu.js:394
+#: global-menu@unmade.space/fallbackMenu.js:366
 msgid "Lock Screen"
 msgstr "Bloquear pantalla"
 
-#: global-menu@unmade.space/fallbackMenu.js:395
+#: global-menu@unmade.space/fallbackMenu.js:367
 msgid "Suspend"
 msgstr "Suspender"
 
-#: global-menu@unmade.space/fallbackMenu.js:396
+#: global-menu@unmade.space/fallbackMenu.js:368
 msgid "Hibernate"
 msgstr "Hibernar"
 
-#: global-menu@unmade.space/fallbackMenu.js:398
+#: global-menu@unmade.space/fallbackMenu.js:370
 msgid "Log Out"
 msgstr "Cerrar sesión"
 
-#: global-menu@unmade.space/fallbackMenu.js:399
+#: global-menu@unmade.space/fallbackMenu.js:371
 msgid "Power Off / Restart"
 msgstr "Apagar / Reiniciar"
 
-#: global-menu@unmade.space/prefs.js:16
+#: global-menu@unmade.space/menuSearch.js:90
+#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:16
+#, fuzzy
+msgid "Search the menus"
+msgstr "Menús de atajos"
+
+#: global-menu@unmade.space/menuSearch.js:179
+msgid "This app has no menus to search"
+msgstr ""
+
+#: global-menu@unmade.space/menuSearch.js:181
+msgid "No menu item matches"
+msgstr ""
+
+#: global-menu@unmade.space/prefs.js:17
 msgid "General"
 msgstr "General"
 
-#: global-menu@unmade.space/prefs.js:17
+#: global-menu@unmade.space/prefs.js:18
 #: global-menu@unmade.space/prefsPages/editorPage.js:103
 msgid "Menus"
 msgstr "Menús"
 
-#: global-menu@unmade.space/prefs.js:21
+#: global-menu@unmade.space/prefs.js:22
 msgid "Fallback menu"
 msgstr "Menú de respaldo"
 
-#: global-menu@unmade.space/prefs.js:22
+#: global-menu@unmade.space/prefs.js:23
 msgid ""
-"Show a generic app name, File, Edit, Go and Window menu for apps that have "
-"none of their own"
+"Show generic menus when no app-provided menu bar or shortcut menus are "
+"available"
 msgstr ""
-"Muestra un menú genérico con el nombre de la aplicación y los menús Archivo, "
-"Editar, Ir y Ventana en las aplicaciones que no tienen menú propio"
 
 #: global-menu@unmade.space/prefs.js:28
+msgid "Desktop label (leave empty for the default)"
+msgstr ""
+
+#: global-menu@unmade.space/prefs.js:33
 msgid "Shortcut menus"
 msgstr "Menús de atajos"
 
-#: global-menu@unmade.space/prefs.js:29
+#: global-menu@unmade.space/prefs.js:34
 msgid ""
 "For supported apps without a menu of their own, show curated menus that send "
 "the app's real keyboard shortcuts"
@@ -261,15 +276,15 @@ msgstr ""
 "En las aplicaciones compatibles que no tienen menú propio, muestra menús "
 "preparados que envían sus atajos de teclado reales"
 
-#: global-menu@unmade.space/prefs.js:34
+#: global-menu@unmade.space/prefs.js:41
 msgid "Development"
 msgstr "Desarrollo"
 
-#: global-menu@unmade.space/prefs.js:38
+#: global-menu@unmade.space/prefs.js:45
 msgid "Debug shortcut menus"
 msgstr "Depurar los menús de atajos"
 
-#: global-menu@unmade.space/prefs.js:39
+#: global-menu@unmade.space/prefs.js:46
 msgid "Log shortcut-menu resolution and key synthesis to the journal"
 msgstr ""
 "Escribe en el registro del sistema la resolución de los menús de atajos y la "
@@ -433,10 +448,18 @@ msgid "Removes the focused app's name button from the bar"
 msgstr "Quita de la barra el botón con el nombre de la aplicación activa"
 
 #: global-menu@unmade.space/prefsPages/appearancePage.js:189
+msgid "App name width"
+msgstr ""
+
+#: global-menu@unmade.space/prefsPages/appearancePage.js:190
+msgid "Width in pixels for app and desktop labels. 0 uses the natural width."
+msgstr ""
+
+#: global-menu@unmade.space/prefsPages/appearancePage.js:195
 msgid "Hide workspace indicator"
 msgstr "Ocultar el indicador de áreas de trabajo"
 
-#: global-menu@unmade.space/prefsPages/appearancePage.js:190
+#: global-menu@unmade.space/prefsPages/appearancePage.js:196
 msgid "Hides GNOME's Activities and workspace pill at the left of the panel"
 msgstr ""
 "Oculta el indicador de Actividades y áreas de trabajo de GNOME, a la "
@@ -589,6 +612,7 @@ msgid "Label"
 msgstr "Etiqueta"
 
 #: global-menu@unmade.space/prefsPages/editorPage.js:192
+#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:12
 msgid "Disabled"
 msgstr "Desactivado"
 
@@ -596,29 +620,33 @@ msgstr "Desactivado"
 msgid "(unnamed item)"
 msgstr "(elemento sin nombre)"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:229
+#: global-menu@unmade.space/prefsPages/editorPage.js:232
 msgid "Rename Menu"
 msgstr "Renombrar menú"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:233
+#: global-menu@unmade.space/prefsPages/editorPage.js:236
 msgid "Rename"
 msgstr "Renombrar"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:273
+#: global-menu@unmade.space/prefsPages/editorPage.js:276
 #, javascript-format
 msgid "Saved, but %d item had a problem: %s"
 msgid_plural "Saved, but %d items had problems: %s"
 msgstr[0] "Guardado, pero %d elemento tiene un problema: %s"
 msgstr[1] "Guardado, pero %d elementos tienen problemas: %s"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:276
+#: global-menu@unmade.space/prefsPages/editorPage.js:279
 msgid "Saved"
 msgstr "Guardado"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:285
+#: global-menu@unmade.space/prefsPages/editorPage.js:288
 #, javascript-format
 msgid "Could not delete: %s"
 msgstr "No se pudo eliminar: %s"
+
+#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:19
+msgid "Find a command in the focused app's menus by typing its name"
+msgstr ""
 
 #: global-menu@unmade.space/prefsPages/shortcutCapture.js:32
 msgid "Set Shortcut"
@@ -708,3 +736,11 @@ msgstr "Mover al monitor de la derecha"
 #: global-menu@unmade.space/windowActions.js:31
 msgid "Close"
 msgstr "Cerrar"
+
+#~ msgid ""
+#~ "Show a generic app name, File, Edit, Go and Window menu for apps that "
+#~ "have none of their own"
+#~ msgstr ""
+#~ "Muestra un menú genérico con el nombre de la aplicación y los menús "
+#~ "Archivo, Editar, Ir y Ventana en las aplicaciones que no tienen menú "
+#~ "propio"
