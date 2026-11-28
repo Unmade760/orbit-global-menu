@@ -105,6 +105,8 @@ class FakeSettings extends Emitter {
 }
 
 const t = globalThis.gmTest = {
+    Emitter,
+    focus,
     display: new Emitter(),
     stage: new Emitter(),
     overview: new Emitter(),
@@ -124,6 +126,7 @@ const t = globalThis.gmTest = {
     keybindings: new Map(),
     searchMenus: null,
     searchGuard: null,
+    searchOptions: null,
     event(name) {
         this.events.push(name);
         if (name.endsWith('.destroy'))
@@ -199,7 +202,8 @@ export class NativeMenu {
             this._foldName, i => stripMnemonic(i.label), i => i.children);
     }
     searchMenus(nodes, appName, activate) {
-        return nodes.map(i => ({label: appName + ' ' + i.label, onActivate: () => activate(i.key)}));
+        return nodes.map(i => ({label: appName + ' ' + i.label, key: i.key, accel: i.accel, submenu: i.submenu,
+            onActivate: dispatched => activate(i.key, dispatched)}));
     }
     closeAllMenus() {}
     destroy() { globalThis.gmTest.event('native.destroy'); }
@@ -265,9 +269,14 @@ export class ShortcutStore {
 `;
 const SEARCH_STUB = `
 export class MenuSearch {
-    constructor(getMenus) { globalThis.gmTest.searchMenus = getMenus; globalThis.gmTest.event('search.new'); }
+    constructor(getMenus, _action, options) {
+        globalThis.gmTest.searchMenus = getMenus;
+        globalThis.gmTest.searchOptions = options;
+        globalThis.gmTest.event('search.new');
+    }
     toggle() { globalThis.gmTest.event('search.toggle'); }
     close() { globalThis.gmTest.event('search.close'); }
+    refresh() { globalThis.gmTest.event('search.refresh'); }
     destroy() { globalThis.gmTest.event('search.destroy'); }
 }
 `;
@@ -278,18 +287,21 @@ export function cancelPendingActions() {}
 
 // gi://Shell and gi://Meta load only inside a running shell, so they are
 // pointed at stubs the same way resource:/// imports are
-const [, bytes] = GLib.file_get_contents(`${EXT_DIR}/extension.js`);
-const extensionSource = new TextDecoder().decode(bytes)
+const readSource = name => new TextDecoder().decode(GLib.file_get_contents(`${EXT_DIR}/${name}`)[1]);
+const extensionSource = readSource('extension.js')
     .replace("'gi://Shell'", "'resource:///gm-test/Shell.js'")
     .replace("'gi://Meta'", "'resource:///gm-test/Meta.js'");
 
-const {default: GlobalMenuExtension} = await importWithStubs('extension.js', {
+const extensionStubs = {
     resources: {
         'resource:///gm-test/Shell.js':
             'export default {WindowTracker: {get_default: () => globalThis.gmTest.tracker}, ActionMode: {NORMAL: 1}};\n',
         'resource:///gm-test/Meta.js':
             `export default {WindowClientType: {WAYLAND: ${CLIENT_WAYLAND}, X11: ${CLIENT_X11}},
-                KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}, is_wayland_compositor: () => globalThis.gmTest.wayland};\n`,
+                KeyBindingFlags: {IGNORE_AUTOREPEAT: 16},
+                get is_wayland_compositor() {
+                    return globalThis.gmTest.noCompositorQuery ? undefined : () => globalThis.gmTest.wayland;
+                }};\n`,
         'resource:///org/gnome/shell/extensions/extension.js': `
 export class Extension {
     constructor() { this.uuid = 'test@uuid'; this.dir = {get_child: () => null}; }
@@ -317,6 +329,76 @@ export class Extension {
         'shortcutStore.js': STORE_STUB,
         'windowActions.js': WINDOW_ACTIONS_STUB,
         'menuSearch.js': SEARCH_STUB,
+    },
+};
+const {default: GlobalMenuExtension} = await importWithStubs('extension.js', extensionStubs);
+
+const {default: ExtensionWithSearch} = await importWithStubs('extension.js', {
+    locals: {
+        ...extensionStubs.locals,
+        'appearance.js': APPEARANCE_STUB + '\nexport function onSearchOpened() {}\nexport function onSearchClosed() {}',
+        'menuSearch.js': readSource('menuSearch.js').replace(/'gi:\/\/(Clutter|Shell|St)'/g, "'resource:///gm-test/$1.js'"),
+    },
+    resources: {
+        ...extensionStubs.resources,
+        'resource:///gm-test/Shell.js': extensionStubs.resources['resource:///gm-test/Shell.js'].replace('NORMAL: 1', 'NORMAL: 1, SYSTEM_MODAL: 2'),
+        'resource:///gm-test/St.js': `
+class Widget extends globalThis.gmTest.Emitter {
+    constructor(properties) {
+        super();
+        Object.assign(this, properties);
+        this.children = [];
+        this.clutter_text = this;
+        this.vadjustment = {remove_transition() {}};
+    }
+    add_constraint() {}
+    add_child(child) { this.children.push(child); }
+    destroy() { globalThis.gmTest.event('search.actorDestroyed'); }
+    destroy_all_children() { this.children = []; }
+    get_text() { return this.text ?? ''; }
+    set_text(text) { this.text = text; this.emit('text-changed'); }
+    set_markup() {}
+    set_style() {}
+    has_allocation() { return false; }
+    add_style_pseudo_class() {}
+    remove_style_pseudo_class() {}
+    remove_all_transitions() {}
+    grab_key_focus() {}
+}
+export default {
+    Widget, BoxLayout: Widget, Entry: Widget, ScrollView: Widget, Label: Widget, Icon: Widget, Button: Widget,
+    ThemeContext: {get_for_stage: () => ({scale_factor: 1})},
+    PolicyType: {NEVER: 1, AUTOMATIC: 2},
+};
+`,
+        'resource:///gm-test/Clutter.js': `export default {
+    BindConstraint: class {}, BindCoordinate: {ALL: 0}, BinLayout: class {},
+    ActorAlign: {CENTER: 1, START: 2}, Orientation: {VERTICAL: 1}, GrabState: {ALL: 3},
+};`,
+        'resource:///org/gnome/shell/misc/animationUtils.js': 'export function ensureActorVisibleInScrollView() {}',
+        'resource:///org/gnome/shell/ui/main.js': extensionStubs.resources['resource:///org/gnome/shell/ui/main.js']
+            .replace('export const actionMode', 'export let actionMode') + `
+const state = globalThis.gmTest;
+export const layoutManager = Object.assign(new state.Emitter(), {
+    focusMonitor: {x: 0, y: 0, width: 800, height: 600},
+    modalDialogGroup: {add_child(actor) { state.searchActor = actor; }},
+});
+export function pushModal() {
+    state.event('search.push');
+    state.stage.is_grabbed = true;
+    state.stage.emit('notify::is-grabbed');
+    if (!state.wayland)
+        state.focus(null);
+    actionMode = 2;
+    return {get_seat_state: () => 3, is_revoked: () => false};
+}
+export function popModal() {
+    state.event('search.pop');
+    state.stage.is_grabbed = false;
+    state.stage.emit('notify::is-grabbed');
+    actionMode = 1;
+}
+`,
     },
 });
 
@@ -484,6 +566,7 @@ function reset() {
     t.menuOpen = false;
     t.menuOpenedHandler = null;
     t.wayland = false;
+    t.noCompositorQuery = false;
     t.mapping = null;
     t.loads = [];
     t.nativeProxy = null;
@@ -492,6 +575,8 @@ function reset() {
     t.keybindings.clear();
     t.searchMenus = null;
     t.searchGuard = null;
+    t.searchOptions = null;
+    t.searchActor = null;
     logged.length = 0;
 }
 
@@ -502,11 +587,11 @@ function reset() {
  * @param {object} options
  * @param {boolean} options.daemonFirst - the daemon owns its name before enable
  */
-async function session(body, {daemonFirst = true} = {}) {
+async function session(body, {daemonFirst = true, ExtensionClass = GlobalMenuExtension} = {}) {
     const daemon = new FakeDaemon();
     if (daemonFirst)
         daemon.start();
-    const ext = new GlobalMenuExtension();
+    const ext = new ExtensionClass();
     let enabled = false;
     try {
         ext.enable();
@@ -1174,8 +1259,14 @@ test('search waits for the current window acknowledgement even on a same-app swi
         daemon.sendTree(TREE);
         await until(() => trees().length === 1, 'the legacy tree');
         assert.deepEqual(t.searchMenus(), []);
+        assert.equal(t.searchOptions.isLoading(), true, 'loading until the acknowledged tree');
+        assert.equal(t.searchOptions.getApp().id, app.get_id());
         daemon.sendTree(TREE, request);
         await until(() => trees().length === 2, 'the acknowledged tree');
+        assert.equal(t.searchOptions.isLoading(), false);
+        const asked = daemon.count('RequestMenuTree');
+        t.searchOptions.requestMenus();
+        await until(() => daemon.count('RequestMenuTree') > asked, 'a fresh tree for the search');
         const [result] = t.searchMenus();
         result.onActivate();
         await until(() => daemon.count('ActivateSearchItem') === 1, 'the checked activation');
@@ -1191,7 +1282,7 @@ test('search waits for the current window acknowledgement even on a same-app swi
     });
 });
 
-test('a changed tree or vanished owner closes search and invalidates its callbacks', async () => {
+test('a changed tree refreshes search, a vanished owner closes it, both invalidate its callbacks', async () => {
     reset();
     const {main} = focusedMainWindow();
     await session(async (_ext, daemon) => {
@@ -1201,12 +1292,16 @@ test('a changed tree or vanished owner closes search and invalidates its callbac
         await until(() => trees().length === 1, 'the acknowledged tree');
         const [old] = t.searchMenus();
         const closes = () => t.events.filter(e => e === 'search.close').length;
+        const refreshes = () => t.events.filter(e => e === 'search.refresh').length;
         const before = closes();
+        const refreshed = refreshes();
         daemon.sendTree(TREE, request);
         await until(() => trees().length === 2, 'the duplicate tree');
         assert.equal(closes(), before);
+        assert.equal(refreshes(), refreshed);
         daemon.sendTree([{label: 'Help', key: 'Help'}], request);
-        await until(() => closes() > before, 'the search to close after a tree change');
+        await until(() => refreshes() > refreshed, 'the search to refresh after a tree change');
+        assert.equal(closes(), before);
         old.onActivate();
         const [updated] = t.searchMenus();
         const after = closes();
@@ -1259,6 +1354,120 @@ test('mapping activation expires on a new grab, session change, lock, focus chan
     assert.equal(guard(), false, 'extension disabled');
 });
 
+test('search survives its x11 modal grab, refreshes results and dispatches Enter after focus returns', async () => {
+    reset();
+    const {main} = focusedMainWindow();
+    await session(async (ext, daemon) => {
+        await connected(daemon, main);
+        const request = daemon.lastWindowData().request;
+        const switches = daemon.count('WindowSwitched');
+        daemon.sendTree([{label: 'Save', key: 'save', action: true}], request);
+        await until(() => trees().length === 1, 'the pre-grab tree');
+        t.keybindings.get('search-menus-key')();
+        const popup = ext._search;
+        assert.equal(t.display.focus_window, null);
+        assert.equal(popup._backdrop, t.searchActor);
+        assert.ok(t.stage.is_grabbed);
+        popup._entry.set_text('save');
+        assert.deepEqual(popup._results.map(result => result.label), ['org.example.Editor Save']);
+
+        daemon.sendTree([{label: 'Save Copy', key: 'copy', action: true}], request);
+        await until(() => popup._results[0]?.label.endsWith('Save Copy'), 'refreshed results during the grab');
+        assert.equal(popup._entry.get_text(), 'save');
+        popup._entry.clutter_text.emit('activate');
+        assert.equal(t.stage.is_grabbed, false);
+        await wait(30);
+        assert.equal(daemon.count('ActivateSearchItem'), 0);
+        focus(main);
+        await until(() => daemon.count('ActivateSearchItem') === 1, 'activation after restoring focus');
+        assert.deepEqual(daemon.calls.find(call => call[0] === 'ActivateSearchItem'), ['ActivateSearchItem', request, 'copy']);
+        await wait(220);
+        assert.equal(daemon.count('ActivateSearchItem'), 1);
+        assert.equal(daemon.count('WindowSwitched'), switches);
+        assert.equal(t.events.filter(event => event === 'search.pop').length, 1);
+        t.keybindings.get('search-menus-key')();
+        assert.deepEqual(popup._results.map(result => result.label), ['org.example.Editor Save Copy']);
+    }, {ExtensionClass: ExtensionWithSearch});
+});
+
+test('search updates the loading state through the acknowledged tree receipt', async () => {
+    reset();
+    const {main} = focusedMainWindow();
+    await session(async (ext, daemon) => {
+        await connected(daemon, main);
+        const request = daemon.lastWindowData().request;
+        const requests = daemon.count('RequestMenuTree');
+        t.keybindings.get('search-menus-key')();
+        const popup = ext._search;
+        popup._entry.set_text('save');
+        const hasHint = text => popup._list.children.some(child => child.text === text);
+        assert.ok(hasHint('Loading menus…'));
+        await until(() => daemon.count('RequestMenuTree') > requests, 'search requests the tree');
+        daemon.sendTree([{label: 'Save', key: 'save', action: true}, {label: 'Recent', submenu: true}], request);
+        await until(() => popup._results.length === 1, 'the partial tree supplies the first result');
+        assert.equal(popup._entry.get_text(), 'save');
+        assert.ok(!hasHint('Loading menus…'));
+        assert.equal(popup._results[0].label, 'org.example.Editor Save');
+        popup._entry.clutter_text.emit('activate');
+        focus(main);
+        await until(() => daemon.count('ActivateSearchItem') === 1, 'the entry from the received tree dispatches');
+    }, {ExtensionClass: ExtensionWithSearch});
+});
+
+test('search drops a chosen command when x11 focus comes back after the deadline', async () => {
+    reset();
+    const {main} = focusedMainWindow();
+    await session(async (ext, daemon) => {
+        await connected(daemon, main);
+        const request = daemon.lastWindowData().request;
+        daemon.sendTree([{label: 'Save', key: 'save', action: true}], request);
+        await until(() => trees().length === 1, 'the menu tree');
+        t.keybindings.get('search-menus-key')();
+        const popup = ext._search;
+        popup._entry.set_text('save');
+        popup._entry.clutter_text.emit('activate');
+        await wait(250);
+        assert.equal(t.stage.is_grabbed, false);
+        assert.equal(daemon.count('ActivateSearchItem'), 0);
+        await focusAndReport(daemon, main);
+        daemon.sendTree([{label: 'Save', key: 'save', action: true}], daemon.lastWindowData().request);
+        await until(() => ext._menubar.searchMenus().length === 1, 'the restored window tree');
+        t.keybindings.get('search-menus-key')();
+        assert.deepEqual(popup._results, []);
+        assert.equal(daemon.count('ActivateSearchItem'), 0);
+    }, {ExtensionClass: ExtensionWithSearch});
+});
+
+test('search follows real focus loss on shells without a compositor query', async () => {
+    reset();
+    t.wayland = true;
+    t.noCompositorQuery = true;
+    focusedMainWindow();
+    await session(ext => {
+        t.keybindings.get('search-menus-key')();
+        assert.ok(ext._search.isOpen);
+        focus(null);
+        assert.equal(ext._search.isOpen, false);
+        assert.equal(t.fallbackWindow, null);
+        assert.equal(t.stage.is_grabbed, false);
+    }, {daemonFirst: false, ExtensionClass: ExtensionWithSearch});
+});
+
+test('search accepts a replacement tracker app object with the same id', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    t.mapping = {app: 'editor', menus: [{label: 'File', items: []}]};
+    await session(() => {
+        assert.equal(t.searchMenus().length, 1);
+        main.app = {...app};
+        assert.equal(t.searchMenus().length, 1, 'same app id');
+        assert.ok(t.searchGuard(), 'ready to dispatch with the replaced app object');
+        main.app = makeApp('other');
+        assert.deepEqual(t.searchMenus(), []);
+        main.app = app;
+    }, {daemonFirst: false});
+});
+
 // R1-33: dialogs and other transient windows
 
 test('a dialog reports the window it is transient for', async () => {
@@ -1267,7 +1476,8 @@ test('a dialog reports the window it is transient for', async () => {
     await session(async (ext, daemon) => {
         await connected(daemon, main);
         const chooser = makeWindow(app, {title: 'Open', transientFor: main});
-        await focusAndReport(daemon, makeWindow(app, {title: 'Confirm', transientFor: chooser, attached: true}));
+        const replacement = makeApp(app.get_name());
+        await focusAndReport(daemon, makeWindow(replacement, {title: 'Confirm', transientFor: chooser, attached: true}));
         assert.equal(daemon.lastWindowData().gtk_menubar_object_path, '/org/example/Main/menubar');
     });
 });

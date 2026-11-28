@@ -108,13 +108,13 @@ export class NativeMenu {
 	}
 
 	searchMenus(nodes, appName, activate) {
-		const menus = this._toSpecs(nodes.filter(n => !n.appMenu), activate);
+		const menus = this._toSpecs(nodes.filter(n => !n.appMenu), activate, {forSearch: true});
 		const appNode = nodes.find(n => n.appMenu);
 		if (appNode) {
 			menus.unshift({
 				label: appName,
 				enabled: appNode.enabled !== false,
-				children: this._toSpecs(appNode.children ?? [], activate),
+				children: this._toSpecs(appNode.children ?? [], activate, {forSearch: true}),
 			});
 		}
 		return menus;
@@ -160,7 +160,7 @@ export class NativeMenu {
 			if (version === this._menuVersion && state?.enabled && state.actionable)
 				this._proxy.ActivateMenuItem(key);
 		};
-		const panelSpecs = node => this._toSpecs(node.children ?? [], activate, true, isEnabled(node));
+		const panelSpecs = node => this._toSpecs(node.children ?? [], activate, {parentEnabled: isEnabled(node)});
 		const {folded, kept: topLevel} = partitionAppMenu(barNodes(nodes), foldName,
 			node => stripMnemonic(node.label), node => node.children);
 		while (this._buttons.length > topLevel.length)
@@ -194,7 +194,7 @@ export class NativeMenu {
 		this._onMenusChanged?.(source);
 	}
 
-	_toSpecs(nodes, activate, allowLegacy = false, parentEnabled = true) {
+	_toSpecs(nodes, activate, {forSearch = false, parentEnabled = true} = {}) {
 		const specs = [];
 		for (const node of nodes) {
 			if (node.separator) {
@@ -202,16 +202,18 @@ export class NativeMenu {
 				continue;
 			}
 			const spec = {
-				label: stripMnemonic(node.label),
+				label: forSearch ? node.label : stripMnemonic(node.label),
 				enabled: parentEnabled && isEnabled(node),
 				key: node.key,
 				accel: node.accel,
 				ornament: toOrnament(node.toggleType, node.toggleState),
 			};
+			if (forSearch)
+				spec.mnemonic = true;
 			if (node.submenu || node.children)
-				spec.children = this._toSpecs(node.children ?? [], activate, allowLegacy, spec.enabled);
-			else if (node.key && (node.action === true || (allowLegacy && node.action !== false)))
-				spec.onActivate = () => activate(node.key);
+				spec.children = this._toSpecs(node.children ?? [], activate, {forSearch, parentEnabled: spec.enabled});
+			else if (node.key && (node.action === true || (!forSearch && node.action !== false)))
+				spec.onActivate = forSearch ? dispatched => activate(node.key, dispatched) : () => activate(node.key);
 			specs.push(spec);
 		}
 		return specs;

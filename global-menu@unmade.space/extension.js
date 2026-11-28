@@ -62,7 +62,7 @@ class MenuTreeCache {
 }
 
 class MenuBar {
-	constructor(fallbackMenu, uuid, store, settings, onSearchInvalidated) {
+	constructor(fallbackMenu, uuid, store, settings, onSearchInvalidated, isSearchOpen) {
 		this._winTracker = Shell.WindowTracker.get_default();
 		this._fallback = fallbackMenu ?? null;
 		this._store = store;
@@ -76,6 +76,7 @@ class MenuBar {
 		this._searchTree = null;
 		this._searchVersion = 0;
 		this._onSearchInvalidated = onSearchInvalidated;
+		this._isSearchOpen = isSearchOpen;
 		this._focusHeld = false;
 		this._settleId = 0;
 		this._watchedWindows = new Set();
@@ -87,9 +88,9 @@ class MenuBar {
 				if (request !== undefined && request !== this._request)
 					return;
 				if (this._request && request === this._request &&
-					this._requestedFocus === global.display.focus_window && json !== this._searchTree?.json) {
+					this._requestedFocus === this._menuFocus() && json !== this._searchTree?.json) {
 					this._searchTree = {items, owner, json};
-					this._invalidateSearch();
+					this._invalidateSearch(true);
 				}
 				if (items.length > 0)
 					this._cache.store(this._requestApp, items, owner);
@@ -123,7 +124,7 @@ class MenuBar {
 			})],
 			[Main.sessionMode, Main.sessionMode.connect('updated', () => this._invalidateSearch())],
 			[global.stage, global.stage.connect('notify::is-grabbed', () => {
-				if (global.stage.is_grabbed)
+				if (global.stage.is_grabbed && !this._isSearchOpen())
 					this._searchVersion++;
 			})],
 			// at shell shutdown the panel dies before windows close
@@ -156,55 +157,87 @@ class MenuBar {
 		this._syncMenuVisibility(nativeBar || (mapping?.menus?.length ?? 0) > 0);
 	}
 
-	searchMenus() {
+	searchMenus(opening = false) {
+		if (opening)
+			this._searchVersion++;
 		const focus = this._requestedFocus;
-		if (this._blank || !focus || focus !== global.display.focus_window ||
-			this._winTracker.get_window_app(focus) !== this._searchApp ||
+		if (this._blank || !focus || focus !== this._menuFocus() ||
+			!this._isSearchApp(focus) ||
 			Main.sessionMode.isLocked || Main.screenShield?.locked)
 			return [];
 		const version = this._searchVersion;
 		const owner = this._proxy.nameOwner;
 		const canActivate = () => version === this._searchVersion &&
 			focus === global.display.focus_window && owner === this._proxy.nameOwner &&
-			this._winTracker.get_window_app(focus) === this._searchApp &&
+			this._isSearchApp(focus) &&
 			Main.actionMode === Shell.ActionMode.NORMAL && !Main.sessionMode.isLocked &&
 			!Main.screenShield?.locked && !global.stage.is_grabbed;
 		const request = this._request;
 		const tree = owner && this._searchTree?.owner === owner ? this._searchTree.items : [];
 		const appName = this._searchApp?.get_name() ?? '';
-		const native = this._native.searchMenus(tree, appName, key => {
-			if (canActivate())
-				this._proxy.ActivateSearchItem(owner, request, key);
+		const native = this._native.searchMenus(tree, appName, (key, dispatched) => {
+			if (!canActivate())
+				return;
+			this._proxy.ActivateSearchItem(owner, request, key, dispatched);
 		});
 		const mapping = hasBarMenus(tree) ? null : this._shortcutMapping;
 		return [...native, ...this._shortcuts.searchMenus(mapping, canActivate)];
 	}
 
-	_invalidateSearch() {
+	// the tracker can swap the app object for the same app so compare ids
+	_isSearchApp(win) {
+		return this._winTracker.get_window_app(win)?.get_id() === this._searchApp?.get_id();
+	}
+
+	searchApp() {
+		return {id: this._searchApp?.get_id() ?? null, name: this._searchApp?.get_name() ?? ''};
+	}
+
+	searchLoading() {
+		return !this._blank && !!this._request && !!this._proxy.nameOwner && !this._searchTree;
+	}
+
+	requestSearchTree() {
+		if (this._request && this._proxy.nameOwner)
+			this._proxy.RequestMenuTree();
+	}
+
+	// a new tree refreshes an open search and anything else closes it
+	_invalidateSearch(refresh = false) {
 		this._searchVersion++;
-		this._onSearchInvalidated?.();
+		this._onSearchInvalidated?.(refresh);
+	}
+
+	_menuFocus() {
+		return global.display.focus_window ?? (this._focusHeld ? this._requestedFocus : null);
+	}
+
+	_hasOpenPopup() {
+		return this._isSearchOpen() || isAnyMenuOpen();
 	}
 
 	// x11 drops focus to the stage while an own popup holds the grab
 	_onFocusChanged() {
 		const focus = global.display.focus_window;
-		if (!focus && this._requestedFocus && !Meta.is_wayland_compositor() && isAnyMenuOpen()) {
+		if (!focus && this._requestedFocus && this._hasOpenPopup() &&
+			Meta.is_wayland_compositor && !Meta.is_wayland_compositor()) {
 			this._focusHeld = true;
+			this._cancelFocusSettle();
 			return;
 		}
 		const wasHeld = this._focusHeld;
 		this._focusHeld = false;
 		this._cancelFocusSettle();
-		if (!wasHeld || focus !== this._requestedFocus)
+		if (focus !== this._requestedFocus || (!wasHeld && !this._isSearchOpen()))
 			this.refresh();
 	}
 
 	_onGrabChanged() {
-		if (!this._focusHeld || global.stage.is_grabbed || isAnyMenuOpen() || this._settleId)
+		if (!this._focusHeld || global.stage.is_grabbed || this._hasOpenPopup() || this._settleId)
 			return;
 		this._settleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FOCUS_SETTLE_MS, () => {
 			this._settleId = 0;
-			if (!global.stage.is_grabbed && !isAnyMenuOpen())
+			if (!global.stage.is_grabbed && !this._hasOpenPopup())
 				this._onFocusChanged();
 			return GLib.SOURCE_REMOVE;
 		});
@@ -244,7 +277,7 @@ class MenuBar {
 		this._request = null;
 		this._requestApp = null;
 		const liveFocus = global.display.focus_window;
-		let focus = liveFocus ?? (this._focusHeld ? this._requestedFocus : null);
+		let focus = this._menuFocus();
 		if (this._unmanagingWindows.has(focus))
 			focus = null;
 		if (focus !== this._requestedFocus) {
@@ -380,9 +413,10 @@ class MenuBar {
 	}
 
 	_menuWindow(app, win) {
+		const appId = app.get_id();
 		for (let step = 0; win && step < MAX_TRANSIENT_STEPS; step++) {
 			const parent = win.get_transient_for();
-			if (!parent || this._unmanagingWindows.has(parent) || this._winTracker.get_window_app(parent) !== app)
+			if (!parent || this._unmanagingWindows.has(parent) || this._winTracker.get_window_app(parent)?.get_id() !== appId)
 				break;
 			win = parent;
 		}
@@ -499,7 +533,7 @@ class DaemonProxy {
 		return this._proxy?.g_name_owner ?? null;
 	}
 
-	ActivateSearchItem(owner, request, itemPath) {
+	ActivateSearchItem(owner, request, itemPath, dispatched) {
 		Gio.DBus.session.call(owner, BUS_PATH, BUS_NAME, 'ActivateSearchItem',
 			new GLib.Variant('(ss)', [request, itemPath]), null, Gio.DBusCallFlags.NONE, -1,
 			this._cancellable, (connection, result) => {
@@ -508,7 +542,9 @@ class DaemonProxy {
 				} catch (error) {
 					if (!this._cancellable.is_cancelled())
 						this._reportCallError('ActivateSearchItem', error);
+					return;
 				}
+				dispatched?.();
 			});
 	}
 
@@ -617,12 +653,17 @@ export default class GlobalMenuExtension extends Extension {
 		this._fallback = this._settings.get_boolean('enable-fallback-menu')
 			? new FallbackMenu(this.uuid) : null;
 		this._menubar = new MenuBar(this._fallback, this.uuid, this._store, this._settings,
-			() => this._search?.close());
+			refresh => refresh ? this._search?.refresh() : this._search?.close(),
+			() => this._search?.isOpen ?? false);
 		this._appearance = createAppearanceManager(this._settings);
 		const action = Main.wm.addKeybinding('search-menus-key', this._settings,
 			Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, Shell.ActionMode.NORMAL,
 			() => this._search?.toggle());
-		this._search = new MenuSearch(() => this._menubar.searchMenus(), action);
+		this._search = new MenuSearch(opening => this._menubar.searchMenus(opening), action, {
+			getApp: () => this._menubar.searchApp(),
+			isLoading: () => this._menubar.searchLoading(),
+			requestMenus: () => this._menubar.requestSearchTree(),
+		});
 
 		this._watch('enable-fallback-menu', () => this._toggleFallback());
 		this._watch('shortcuts-revision', () => this._reloadStore());

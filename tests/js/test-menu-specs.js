@@ -214,7 +214,7 @@ test('NativeMenu search decodes exported mnemonics once and requires explicit ac
     const entries = buildIndex(native.searchMenus(tree, 'App__Name', key => called.push(key)));
     assert.deepEqual(entries.map(entry => [entry.path, entry.label]),
         [[['App__Name'], 'About'], [['File__Data'], 'Save_As']]);
-    assert.deepEqual(search(entries, 'file_data'), []);
+    assert.deepEqual(search(entries, 'file_data').map(entry => entry.label), []);
     const [save] = search(entries, 'file__data save_as');
     assert.equal(save.accel, '<Ctrl>s');
     save.onActivate();
@@ -230,7 +230,19 @@ test('ShortcutMenu search keeps literal labels in the mapping', () => {
     const mapping = {menus: [{label: 'File__Tools', items: [{label: 'Open_Recent', shortcut: '<Ctrl>o'}]}]};
     const entries = buildIndex(menu.searchMenus(mapping, () => true));
     assert.deepEqual(search(entries, 'file__tools open_recent').map(entry => entry.label), ['Open_Recent']);
-    assert.deepEqual(search(entries, 'file_tools'), []);
+    assert.deepEqual(search(entries, 'file_tools').map(entry => entry.label), []);
+});
+
+test('ShortcutMenu search distinguishes actions with the same label and shortcut', () => {
+    const menu = new ShortcutMenu('uuid');
+    const mapping = {menus: [{label: 'File', items: [
+        {label: 'Open', action: 'open-recent', target: 1, shortcut: '<Ctrl>o'},
+        {label: 'Open', action: 'open-recent', target: 2, shortcut: '<Ctrl>o'},
+    ]}]};
+    const [first, second] = buildIndex(menu.searchMenus(mapping, () => true));
+    assert.ok(first.id !== second.id);
+    mapping.menus[0].items.reverse();
+    assert.deepEqual(buildIndex(menu.searchMenus(mapping, () => true)).map(entry => entry.id), [second.id, first.id]);
 });
 
 test('NativeMenu: a top-level app menu node gets no bar button', () => {

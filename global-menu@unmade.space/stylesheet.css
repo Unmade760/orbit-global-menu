@@ -23,17 +23,22 @@
 }
 
 .global-menu-search {
-	width: 36em;
+	width: 640px;
 	min-width: 0;
 	padding: 8px;
 	spacing: 6px;
 }
 
-.global-menu-search-path,
-.global-menu-search-hint {
-	font-size: 0.85em;
+.global-menu-search .global-menu-search-entry {
+	width: auto;
+	margin: 0;
+	padding: 10px 14px;
+}
+
+.global-menu-search-row {
+	spacing: 12px;
 }
 
 .global-menu-search-hint {
-	padding: 6px 12px;
+	padding: 9px 12px;
 }

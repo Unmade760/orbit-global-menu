@@ -56,7 +56,7 @@ export class ShortcutMenu {
 	searchMenus(mapping, canActivate) {
 		return (mapping?.menus ?? []).map(menu => ({
 			label: menu.label,
-			children: this._toSpecs(menu.items, canActivate),
+			children: this._toSpecs(menu.items, canActivate, true),
 		}));
 	}
 
@@ -84,20 +84,34 @@ export class ShortcutMenu {
 		this._onMenusChanged?.();
 	}
 
-	_toSpecs(items, canActivate) {
-		const guarded = activate => () => {
+	_toSpecs(items, canActivate, forSearch = false) {
+		const guarded = activate => dispatched => {
 			if (!canActivate || canActivate())
-				activate();
+				activate(forSearch ? dispatched : undefined);
 		};
 		return items.map(item => {
 			if (item.separator)
 				return {separator: true};
 			if (item.items)
-				return {label: item.label, children: this._toSpecs(item.items, canActivate)};
-			if (item.action)
-				return {label: item.label, accel: item.shortcut, onActivate: guarded(() => activateActionAfterMenu(item.action, item.target, item.shortcut, canActivate))};
-			if (item.shortcut)
-				return {label: item.label, accel: item.shortcut, onActivate: guarded(() => sendShortcutAfterMenu(item.shortcut, canActivate))};
+				return {label: item.label, children: this._toSpecs(item.items, canActivate, forSearch)};
+			if (item.action) {
+				const spec = {
+					label: item.label,
+					accel: item.shortcut,
+					onActivate: guarded(dispatched =>
+						activateActionAfterMenu(item.action, item.target, item.shortcut, canActivate, dispatched)),
+				};
+				if (forSearch)
+					spec.searchAction = [item.action, item.target];
+				return spec;
+			}
+			if (item.shortcut) {
+				return {
+					label: item.label,
+					accel: item.shortcut,
+					onActivate: guarded(dispatched => sendShortcutAfterMenu(item.shortcut, canActivate, dispatched)),
+				};
+			}
 			return {label: item.label, enabled: false};
 		});
 	}

@@ -54,6 +54,14 @@ export function onMenuOpened(btn) {
 	manager?.applyBlur(btn);
 }
 
+export function onSearchOpened(box, layoutStyle) {
+	manager?.trackSearchPopup(box, layoutStyle);
+}
+
+export function onSearchClosed(box) {
+	manager?.releaseSearchPopup(box);
+}
+
 class WorkspaceIndicator {
 	constructor(settings) {
 		this._settings = settings;
@@ -141,13 +149,33 @@ export class AppearanceManager {
 			});
 
 		this._workspaceIndicator = new WorkspaceIndicator(settings);
+		this._searchPopup = null;
 		this.applyAll();
 	}
 
 	applyAll() {
 		for (const btn of buttons)
 			this.applyToButton(btn);
+		if (this._searchPopup)
+			this._applySearchPopup();
 		this._workspaceIndicator?.sync();
+	}
+
+	trackSearchPopup(box, layoutStyle) {
+		this._searchPopup = {box, layoutStyle};
+		this._applySearchPopup();
+	}
+
+	_applySearchPopup() {
+		const {box, layoutStyle} = this._searchPopup;
+		this._styleSurface(box, layoutStyle);
+		this._safeBlur(() => this._applyBlur(box, true, null));
+	}
+
+	releaseSearchPopup(box) {
+		if (this._searchPopup?.box === box)
+			this._searchPopup = null;
+		this._safeBlur(() => this._removeBlur(box, null));
 	}
 
 	applyToButton(btn) {
@@ -215,6 +243,11 @@ export class AppearanceManager {
 	}
 
 	applyPopupBackground(btn) {
+		this._styleSurface(btn.menu.box);
+		this._styleWells(btn, this._settings.get_int('popup-corner-radius'));
+	}
+
+	_styleSurface(box, layoutStyle = '') {
 		const s = this._settings;
 		const radius = s.get_int('popup-corner-radius');
 		const opacity = s.get_int('popup-opacity');
@@ -224,14 +257,13 @@ export class AppearanceManager {
 		if (fontSize > 0)
 			style += ` font-size: ${fontSize}pt;`;
 		// the theme node reports our own style back unless it is cleared first
-		btn.menu.box.set_style(null);
-		const base = this._popupBaseColor(btn);
+		box.set_style(layoutStyle || null);
+		const base = this._popupBaseColor(box);
 		if (base !== null) {
 			const alpha = (opacity / 100).toFixed(2);
 			style += ` background-color: rgba(${base.red}, ${base.green}, ${base.blue}, ${alpha});`;
 		}
-		btn.menu.box.set_style(style);
-		this._styleWells(btn, radius);
+		box.set_style(layoutStyle ? `${layoutStyle} ${style}` : style);
 	}
 
 	alignPopupText(btn) {
@@ -261,21 +293,25 @@ export class AppearanceManager {
 	}
 
 	applyBlur(btn) {
+		this._safeBlur(() => this._applyBlur(btn.menu.box, btn.menu.isOpen, btn.menu.actor));
+	}
+
+	_safeBlur(run) {
 		try {
-			this._applyBlur(btn);
+			run();
 		} catch (error) {
 			console.warn(`[global-menu] popup blur failed: ${error}`);
 		}
 	}
 
-	_applyBlur(btn) {
+	_applyBlur(box, open, boxPointer) {
 		const s = this._settings;
 		const effects = this._bmsEffects();
 		const wanted = s.get_boolean('blur-popups') &&
 			typeof effects?.new_native_dynamic_gaussian_blur_effect === 'function';
 
 		if (!wanted) {
-			this._removeBlur(btn);
+			this._removeBlur(box, boxPointer);
 			return;
 		}
 
@@ -283,27 +319,27 @@ export class AppearanceManager {
 		const brightness = s.get_double('popup-blur-brightness');
 		const cornerRadius = s.get_int('popup-corner-radius');
 
-		if (btn._globalMenuBlur) {
-			btn._globalMenuBlur.unscaled_radius = radius;
-			btn._globalMenuBlur.brightness = brightness;
-			if (btn._globalMenuBlur.corner_radius !== undefined)
-				btn._globalMenuBlur.corner_radius = cornerRadius;
+		if (box._globalMenuBlur) {
+			box._globalMenuBlur.unscaled_radius = radius;
+			box._globalMenuBlur.brightness = brightness;
+			if (box._globalMenuBlur.corner_radius !== undefined)
+				box._globalMenuBlur.corner_radius = cornerRadius;
 			return;
 		}
 
-		if (!btn.menu.isOpen)
+		if (!open)
 			return;
 
-		btn._globalMenuBlur = effects.new_native_dynamic_gaussian_blur_effect({
+		box._globalMenuBlur = effects.new_native_dynamic_gaussian_blur_effect({
 			unscaled_radius: radius,
 			brightness,
 			corner_radius: cornerRadius,
 		});
-		btn.menu.box.add_effect(btn._globalMenuBlur);
+		box.add_effect(box._globalMenuBlur);
 
 		// boxpointer forces offscreen redirect so a background blur
 		// samples an empty buffer
-		btn.menu.actor.set_offscreen_redirect(Clutter.OffscreenRedirect.AUTOMATIC_FOR_OPACITY);
+		boxPointer?.set_offscreen_redirect(Clutter.OffscreenRedirect.AUTOMATIC_FOR_OPACITY);
 	}
 
 	destroy() {
@@ -317,6 +353,8 @@ export class AppearanceManager {
 		for (const btn of buttons)
 			this._resetButton(btn);
 		buttons.clear();
+		if (this._searchPopup)
+			this.releaseSearchPopup(this._searchPopup.box);
 		this._settings = null;
 		manager = null;
 	}
@@ -388,8 +426,7 @@ export class AppearanceManager {
 
 	// the theme can change after login so this is read on every open
 	// off stage the theme background reads as bogus
-	_popupBaseColor(btn) {
-		const box = btn.menu.box;
+	_popupBaseColor(box) {
 		if (!box.get_stage())
 			return null;
 		try {
@@ -400,17 +437,16 @@ export class AppearanceManager {
 		}
 	}
 
-	_removeBlur(btn) {
-		if (btn.menu?.actor)
-			btn.menu.actor.set_offscreen_redirect(Clutter.OffscreenRedirect.ALWAYS);
-		if (!btn._globalMenuBlur)
+	_removeBlur(box, boxPointer) {
+		boxPointer?.set_offscreen_redirect(Clutter.OffscreenRedirect.ALWAYS);
+		if (!box._globalMenuBlur)
 			return;
 		const effects = this._bmsEffects();
 		if (effects)
-			effects.remove(btn._globalMenuBlur);
+			effects.remove(box._globalMenuBlur);
 		else
-			btn.menu.box.remove_effect(btn._globalMenuBlur);
-		btn._globalMenuBlur = null;
+			box.remove_effect(box._globalMenuBlur);
+		box._globalMenuBlur = null;
 	}
 
 	_resetButton(btn) {
@@ -434,7 +470,7 @@ export class AppearanceManager {
 			btn.container.visible = true;
 			btn._globalMenuHidden = false;
 		}
-		this._removeBlur(btn);
+		this._removeBlur(btn.menu.box, btn.menu.actor);
 	}
 }
 

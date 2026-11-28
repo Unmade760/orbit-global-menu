@@ -38,15 +38,16 @@ export function sendShortcut(accel) {
 		synthesize(chords);
 	} catch (e) {
 		console.error(`[global-menu-keysynth] Synthesis failed for "${accel}": ${e}`);
+		return false;
 	}
 	return true;
 }
 
-export function sendShortcutAfterMenu(accel, canActivate = always) {
+export function sendShortcutAfterMenu(accel, canActivate = always, dispatched) {
 	const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, AFTER_MENU_DELAY_MS, () => {
 		pendingSends.delete(id);
-		if (canActivate())
-			sendShortcut(accel);
+		if (canActivate() && sendShortcut(accel))
+			dispatched?.();
 		return GLib.SOURCE_REMOVE;
 	});
 	pendingSends.add(id);
@@ -54,14 +55,14 @@ export function sendShortcutAfterMenu(accel, canActivate = always) {
 
 // the shortcut stands in when the window has no gtk action bus
 // or the app refuses the action
-function activateAction(action, target, shortcut, canActivate) {
+function activateAction(action, target, shortcut, canActivate, dispatched) {
 	const win = global.display.get_focus_window();
 	const bus = win?.gtk_unique_bus_name;
 	const path = win?.gtk_application_object_path;
 	const fallback = reason => {
 		logDebug(`Action ${action} failed: ${reason}`);
-		if (shortcut && canActivate())
-			sendShortcut(shortcut);
+		if (shortcut && canActivate() && sendShortcut(shortcut))
+			dispatched?.();
 	};
 	if (!bus || !path) {
 		fallback('window has no gtk action bus');
@@ -75,15 +76,17 @@ function activateAction(action, target, shortcut, canActivate) {
 				conn.call_finish(res);
 			} catch (e) {
 				fallback(e.message);
+				return;
 			}
+			dispatched?.();
 		});
 }
 
-export function activateActionAfterMenu(action, target, shortcut, canActivate = always) {
+export function activateActionAfterMenu(action, target, shortcut, canActivate = always, dispatched) {
 	const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, AFTER_MENU_DELAY_MS, () => {
 		pendingSends.delete(id);
 		if (canActivate())
-			activateAction(action, target, shortcut, canActivate);
+			activateAction(action, target, shortcut, canActivate, dispatched);
 		return GLib.SOURCE_REMOVE;
 	});
 	pendingSends.add(id);

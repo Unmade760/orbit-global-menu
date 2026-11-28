@@ -399,7 +399,7 @@ test('search finds native and mapped commands folded into the name menu', () => 
     const nativeMenus = native.searchMenus(tree, 'Vesktop', actionKey => nativeKeys.push(actionKey));
     const mappedMenus = menu.searchMenus(MAPPING, () => true);
     const results = search(buildIndex([...nativeMenus, ...mappedMenus]), 'relaunch');
-    assert.deepEqual(results.map(result => result.label), ['Relaunch Native', 'Relaunch']);
+    assert.deepEqual(results.map(result => result.label), ['Relaunch', 'Relaunch Native']);
     results.forEach(result => result.onActivate());
     assert.deepEqual(nativeKeys, [key]);
     assert.equal(sends[0].shortcut, '<Ctrl><Shift>R');

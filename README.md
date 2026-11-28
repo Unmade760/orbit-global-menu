@@ -174,15 +174,23 @@ The file format is written up in [docs/shortcut-mappings.md](docs/shortcut-mappi
 
 ## Search in menus
 
-Press **Super+Alt+Space** and type part of a command or its menu path. Use
-the arrow keys to select a result and press Enter or click it to run it.
-Escape, clicking outside or pressing the shortcut again closes the search.
-Change or clear the shortcut under **General → Menus → Search the menus**.
+Press **Super+Alt+Space** and type what you want. Words match the item or
+its menu in any order, so `export png` finds **PNG** under **File › Export
+As**. Initials (`sa` for **Save As**), small typos, missing accents and a few
+common other names (`settings` for **Preferences**) work too. Matched letters
+are bold, with the menu path and shortcut beside each result. Up and Down
+move, Page Up and Page Down jump, Enter or a click runs the item. Escape
+clears the text, then closes; clicking outside or the shortcut again closes
+it too. Items you ran from search can rank higher next time and show before you
+type. Change or clear the shortcut under **General → Menus → Search the
+menus**.
 
 Search covers the focused application's exported menus and any applicable
 shortcut mapping. Exported commands require an up-to-date companion daemon
-and appear once it has sent the menu for that window. Search uses the
-snapshot available when it opens.
+and appear once it has sent the menu for that window. While menus are still
+arriving the list says so and fills in without losing what you typed. The
+popup uses your shell theme and gets Blur my Shell's popup blur when that is
+on.
 
 ## Preferences
 

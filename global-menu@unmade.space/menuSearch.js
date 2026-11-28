@@ -1,4 +1,5 @@
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -6,25 +7,55 @@ import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/a
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {acceleratorLabel} from './accelerator.js';
-import {buildIndex, search} from './searchIndex.js';
+import * as Appearance from './appearance.js';
+import {buildIndex, search, UsageHistory} from './searchIndex.js';
 import {_} from './i18n.js';
 
 const PATH_SEPARATOR = ' \u203a ';
+const VISIBLE_ROWS = 8;
+// match the shell modal dialog fade
+const OPEN_AND_CLOSE_TIME = 100;
+const FOCUS_POLL_MS = 10;
+const FOCUS_WAIT_US = 200_000;
 
 // st has no css opacity so dim secondary text on the actor
 // like the menu shortcut labels
 const DIM_OPACITY = 140;
 
+function markup(text, ranges) {
+	let out = '';
+	let at = 0;
+	for (const [start, end] of ranges) {
+		out += `${GLib.markup_escape_text(text.slice(at, start), -1)}<b>${GLib.markup_escape_text(text.slice(start, end), -1)}</b>`;
+		at = end;
+	}
+	return out + GLib.markup_escape_text(text.slice(at), -1);
+}
+
 export class MenuSearch {
-	constructor(getMenus, bindingAction) {
+	constructor(getMenus, bindingAction, {getApp = null, isLoading = null, requestMenus = null} = {}) {
 		this._getMenus = getMenus;
 		this._bindingAction = bindingAction;
+		this._getApp = getApp;
+		this._isLoading = isLoading;
+		this._requestMenus = requestMenus;
+		this._usage = new UsageHistory();
+		this._app = null;
 		this._backdrop = null;
+		this._box = null;
 		this._grab = null;
+		this._focus = null;
+		this._opening = false;
+		this._finishClose = null;
+		this._activationId = 0;
 		this._entries = [];
 		this._results = [];
 		this._buttons = [];
 		this._selected = -1;
+	}
+
+	get isOpen() {
+		return this._backdrop !== null;
 	}
 
 	toggle() {
@@ -35,31 +66,37 @@ export class MenuSearch {
 	}
 
 	open() {
-		if (this._backdrop || global.stage.is_grabbed)
+		if (this.isOpen || this._opening || global.stage.is_grabbed)
 			return;
 		const monitor = Main.layoutManager.focusMonitor ?? Main.layoutManager.primaryMonitor;
 		if (!monitor)
 			return;
+		this._cancelActivation();
+		this._finishClose?.();
+		const focus = global.display.focus_window;
+		const app = this._getApp?.() ?? null;
+		const entries = buildIndex(this._getMenus(true));
 		const backdrop = new St.Widget({reactive: true});
 		this._backdrop = backdrop;
+		this._focus = focus;
 		backdrop.add_constraint(new Clutter.BindConstraint({
 			source: global.stage,
 			coordinate: Clutter.BindCoordinate.ALL,
 		}));
-		backdrop.connect('button-press-event', () => {
+		backdrop.connectObject('button-press-event', () => {
 			this.close();
 			return Clutter.EVENT_STOP;
-		});
-		backdrop.connect('captured-event', (actor, event) => {
+		}, backdrop);
+		backdrop.connectObject('captured-event', (actor, event) => {
 			if (event.type() !== Clutter.EventType.KEY_PRESS || !this._bindingAction ||
 				global.display.get_keybinding_action(event.get_key_code(), event.get_state()) !== this._bindingAction)
 				return Clutter.EVENT_PROPAGATE;
 			if (!(event.get_flags() & Clutter.EventFlags.FLAG_REPEATED))
 				this.close();
 			return Clutter.EVENT_STOP;
-		});
+		}, backdrop);
 
-		const top = Math.round(monitor.height / 8);
+		const top = Math.round(monitor.height / 6);
 		const height = monitor.height - top - 12;
 		const area = new St.Widget({
 			layout_manager: new Clutter.BinLayout(),
@@ -74,30 +111,36 @@ export class MenuSearch {
 		const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
 		const maxWidth = Math.max(0, Math.floor(monitor.width / scale) - 32);
 		const maxHeight = Math.max(0, Math.floor(height / scale) - 24);
+		const layoutStyle = `max-width: ${maxWidth}px; max-height: ${maxHeight}px;`;
 		const box = new St.BoxLayout({
 			orientation: Clutter.Orientation.VERTICAL,
 			style_class: 'popup-menu-content global-menu-search',
-			style: `max-width: ${maxWidth}px; max-height: ${maxHeight}px;`,
+			style: layoutStyle,
 			x_align: Clutter.ActorAlign.CENTER,
 			y_align: Clutter.ActorAlign.START,
 			reactive: true,
 		});
-		box.connect('button-press-event', () => Clutter.EVENT_STOP);
+		this._box = box;
+		box.connectObject('button-press-event', () => Clutter.EVENT_STOP, backdrop);
 		area.add_child(box);
 
+		const hint = app?.name ? _('Search %s menus').replace('%s', app.name) : _('Search the menus');
 		this._entry = new St.Entry({
-			style_class: 'global-menu-search-entry',
-			hint_text: _('Search the menus'),
+			style_class: 'search-entry global-menu-search-entry',
+			hint_text: hint,
+			accessible_name: hint,
+			primary_icon: new St.Icon({style_class: 'search-entry-icon', icon_name: 'edit-find-symbolic'}),
 			can_focus: true,
 			x_expand: true,
 		});
-		this._entry.clutter_text.connect('text-changed', () => this._update());
-		this._entry.clutter_text.connect('activate', () => this._activate(this._selected));
-		this._entry.clutter_text.connect('key-press-event', (actor, event) => this._onKeyPress(event));
+		this._entry.clutter_text.connectObject('text-changed', () => this._update(), backdrop);
+		this._entry.clutter_text.connectObject('activate', () => this._activate(this._selected), backdrop);
+		this._entry.clutter_text.connectObject('key-press-event', (actor, event) => this._onKeyPress(event), backdrop);
 		box.add_child(this._entry);
 
 		this._list = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL});
 		this._scroll = new St.ScrollView({
+			style_class: 'global-menu-search-results',
 			hscrollbar_policy: St.PolicyType.NEVER,
 			vscrollbar_policy: St.PolicyType.AUTOMATIC,
 			child: this._list,
@@ -105,31 +148,73 @@ export class MenuSearch {
 		box.add_child(this._scroll);
 
 		Main.layoutManager.modalDialogGroup.add_child(backdrop);
-		const grab = Main.pushModal(backdrop, {actionMode: Shell.ActionMode.SYSTEM_MODAL});
-		if (this._backdrop !== backdrop)
+		this._opening = true;
+		try {
+			const grab = Main.pushModal(backdrop, {actionMode: Shell.ActionMode.SYSTEM_MODAL});
+			if (this._backdrop !== backdrop) {
+				if (grab)
+					Main.popModal(grab);
+				return;
+			}
+			this._grab = grab;
+		} finally {
+			this._opening = false;
+			if (!this._grab)
+				this.close(false);
+			this._finishClose?.();
+		}
+		if (!this._grab)
 			return;
-		this._grab = grab;
-		if (!this._grab || (this._grab.get_seat_state &&
-			this._grab.get_seat_state() !== Clutter.GrabState.ALL)) {
-			this.close();
+		if (this._grab.get_seat_state && this._grab.get_seat_state() !== Clutter.GrabState.ALL) {
+			this.close(false);
 			return;
 		}
-		Main.layoutManager.connectObject('monitors-changed', () => this.close(), backdrop);
-		this._entries = buildIndex(this._getMenus());
-		this._entry.grab_key_focus();
-		this._update();
+		try {
+			Main.layoutManager.connectObject('monitors-changed', () => this.close(), backdrop);
+			this._app = app;
+			this._entries = entries;
+			Appearance.onSearchOpened(box, layoutStyle);
+			this._entry.grab_key_focus();
+			this._update();
+			if (box.ease) {
+				box.opacity = 0;
+				box.ease({
+					opacity: 255,
+					duration: OPEN_AND_CLOSE_TIME,
+					mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+				});
+			}
+			this._requestMenus?.();
+		} catch (error) {
+			this.close(false);
+			throw error;
+		}
 	}
 
-	close() {
+	refresh() {
+		if (!this._backdrop || !this._grab)
+			return;
+		this._entries = buildIndex(this._getMenus());
+		this._update(true);
+	}
+
+	close(animate = true) {
+		this._cancelActivation();
 		const backdrop = this._backdrop;
 		if (!backdrop)
 			return;
+		const box = this._box;
+		const grab = this._grab;
+		Main.layoutManager.disconnectObject(backdrop);
+		backdrop.disconnectObject(backdrop);
+		box.disconnectObject(backdrop);
+		this._entry.clutter_text.disconnectObject(backdrop);
+		for (const button of this._buttons)
+			button.disconnectObject(backdrop);
 		this._backdrop = null;
-		if (this._grab) {
-			Main.popModal(this._grab);
-			this._grab = null;
-		}
-		backdrop.destroy();
+		this._box = null;
+		this._grab = null;
+		this._focus = null;
 		this._entry = null;
 		this._list = null;
 		this._scroll = null;
@@ -137,23 +222,73 @@ export class MenuSearch {
 		this._results = [];
 		this._buttons = [];
 		this._selected = -1;
+		this._app = null;
+
+		const finish = this._finishClose = () => {
+			if (this._finishClose !== finish)
+				return;
+			this._finishClose = null;
+			box.remove_all_transitions();
+			Appearance.onSearchClosed(box);
+			backdrop.destroy();
+		};
+		backdrop.reactive = false;
+		if (this._opening)
+			return;
+		if (grab)
+			Main.popModal(grab);
+		if (this._finishClose !== finish)
+			return;
+		if (!animate || !box.ease) {
+			finish();
+			return;
+		}
+		box.ease({
+			opacity: 0,
+			duration: OPEN_AND_CLOSE_TIME,
+			mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+			onStopped: finish,
+		});
 	}
 
 	destroy() {
-		this.close();
+		this.close(false);
+		if (!this._opening)
+			this._finishClose?.();
+		this._usage.clear();
 		this._getMenus = null;
+		this._getApp = null;
+		this._isLoading = null;
+		this._requestMenus = null;
 	}
 
 	_onKeyPress(event) {
+		const empty = this._entry.get_text() === '';
+		const ctrl = (event.get_state() & Clutter.ModifierType.CONTROL_MASK) !== 0;
 		switch (event.get_key_symbol()) {
 		case Clutter.KEY_Escape:
-			this.close();
+			if (empty)
+				this.close();
+			else
+				this._entry.set_text('');
 			return Clutter.EVENT_STOP;
 		case Clutter.KEY_Up:
 			this._select(this._selected - 1);
 			return Clutter.EVENT_STOP;
 		case Clutter.KEY_Down:
 			this._select(this._selected + 1);
+			return Clutter.EVENT_STOP;
+		case Clutter.KEY_Page_Up:
+			this._select(Math.max(0, this._selected - VISIBLE_ROWS));
+			return Clutter.EVENT_STOP;
+		case Clutter.KEY_Page_Down:
+			this._select(Math.min(this._buttons.length - 1, this._selected + VISIBLE_ROWS));
+			return Clutter.EVENT_STOP;
+		case Clutter.KEY_Home:
+		case Clutter.KEY_End:
+			if (!empty && !ctrl)
+				return Clutter.EVENT_PROPAGATE;
+			this._select(event.get_key_symbol() === Clutter.KEY_Home ? 0 : this._buttons.length - 1);
 			return Clutter.EVENT_STOP;
 		case Clutter.KEY_Return:
 		case Clutter.KEY_KP_Enter:
@@ -165,67 +300,111 @@ export class MenuSearch {
 		}
 	}
 
-	_update() {
+	_update(keepSelection = false) {
+		const selectedId = keepSelection ? this._results[this._selected]?.id : undefined;
+		const backdrop = this._backdrop;
+		for (const button of this._buttons)
+			button.disconnectObject(backdrop);
 		this._list.destroy_all_children();
-		const adjustment = this._scroll.vadjustment;
-		adjustment.remove_transition('value');
-		adjustment.value = 0;
+		if (!keepSelection) {
+			const adjustment = this._scroll.vadjustment;
+			adjustment.remove_transition('value');
+			adjustment.value = 0;
+		}
 		this._buttons = [];
-		this._results = search(this._entries, this._entry.get_text());
 		this._selected = -1;
 
-		if (this._results.length === 0) {
-			let hint = null;
-			if (this._entries.length === 0)
-				hint = _('This app has no menus to search');
-			else if (this._entry.get_text().trim())
-				hint = _('No menu item matches');
-			this._scroll.visible = hint !== null;
-			if (hint)
-				this._list.add_child(new St.Label({text: hint, style_class: 'global-menu-search-hint', opacity: DIM_OPACITY}));
-			return;
-		}
+		const query = this._entry.get_text();
+		const appId = this._app?.id ?? null;
+		this._results = query.trim()
+			? search(this._entries, query, undefined, entry => this._usage.count(appId, entry))
+			: this._usage.recent(appId, this._entries);
 
-		this._scroll.visible = true;
+		const loading = this._isLoading?.() ?? false;
+		let hint = null;
+		if (loading)
+			hint = _('Loading menus…');
+		else if (this._results.length > 0)
+			hint = null;
+		else if (query.trim())
+			hint = _('No matching menu items');
+		else if (this._entries.length === 0)
+			hint = _('This app has no menus to search');
+		else
+			hint = _('Type to search the menus');
+
 		this._results.forEach((result, index) => {
 			const button = this._resultButton(result);
-			button.connect('clicked', () => this._activate(index));
-			button.connect('notify::allocation', () => {
+			button.connectObject('clicked', () => this._activate(index), backdrop);
+			// keep selection when rows slide under a still pointer
+			button.connectObject('motion-event', () => {
+				if (this._selected !== index)
+					this._select(index, false);
+				return Clutter.EVENT_PROPAGATE;
+			}, backdrop);
+			button.connectObject('notify::allocation', () => {
 				if (this._buttons[this._selected] === button)
 					this._scrollTo(button);
-			});
+			}, backdrop);
 			this._list.add_child(button);
 			this._buttons.push(button);
 		});
-		this._select(0);
-	}
-
-	_resultButton(result) {
-		const content = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true});
-		const row = new St.BoxLayout({x_expand: true});
-		row.add_child(new St.Label({text: result.label, x_expand: true}));
-		const accel = acceleratorLabel(result.accel);
-		if (accel)
-			row.add_child(new St.Label({text: accel, style_class: 'global-menu-accel', opacity: DIM_OPACITY}));
-		content.add_child(row);
-		if (result.path.length > 0) {
-			content.add_child(new St.Label({
-				text: result.path.join(PATH_SEPARATOR),
-				style_class: 'global-menu-search-path',
+		if (hint) {
+			this._list.add_child(new St.Label({
+				text: hint,
+				style_class: 'global-menu-search-hint',
 				opacity: DIM_OPACITY,
 			}));
 		}
+		this._fitRows();
+
+		const kept = this._results.findIndex(result => result.id === selectedId);
+		this._select(kept >= 0 ? kept : 0);
+	}
+
+	_fitRows() {
+		const first = this._list.get_first_child?.();
+		if (!first || !first.get_stage?.()) {
+			this._scroll.set_style(null);
+			return;
+		}
+		const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+		const [, rowHeight] = first.get_preferred_height(-1);
+		this._scroll.set_style(`max-height: ${Math.ceil(rowHeight * VISIBLE_ROWS / scale)}px;`);
+	}
+
+	_resultButton(result) {
+		const row = new St.BoxLayout({style_class: 'global-menu-search-row', x_expand: true});
+		const label = new St.Label({style_class: 'global-menu-search-label', y_align: Clutter.ActorAlign.CENTER});
+		label.clutter_text.set_markup(markup(result.label, result.ranges ?? []));
+		row.add_child(label);
+		row.add_child(new St.Label({
+			text: result.path.join(PATH_SEPARATOR),
+			style_class: 'global-menu-search-path',
+			opacity: DIM_OPACITY,
+			x_expand: true,
+			y_align: Clutter.ActorAlign.CENTER,
+		}));
+		const accel = acceleratorLabel(result.accel);
+		if (accel) {
+			row.add_child(new St.Label({
+				text: accel,
+				style_class: 'global-menu-accel',
+				opacity: DIM_OPACITY,
+				y_align: Clutter.ActorAlign.CENTER,
+			}));
+		}
+		const name = [...result.path, result.label].join(PATH_SEPARATOR);
 		return new St.Button({
 			style_class: 'popup-menu-item global-menu-search-result',
-			child: content,
+			child: row,
 			x_expand: true,
 			can_focus: false,
-			track_hover: true,
-			accessible_name: [...result.path, result.label].join(PATH_SEPARATOR),
+			accessible_name: accel ? `${name}, ${accel}` : name,
 		});
 	}
 
-	_select(index) {
+	_select(index, scroll = true) {
 		if (this._buttons.length === 0)
 			return;
 		const count = this._buttons.length;
@@ -233,7 +412,8 @@ export class MenuSearch {
 		this._selected = (index + count) % count;
 		const button = this._buttons[this._selected];
 		button.add_style_pseudo_class('selected');
-		this._scrollTo(button);
+		if (scroll)
+			this._scrollTo(button);
 	}
 
 	_scrollTo(button) {
@@ -243,10 +423,41 @@ export class MenuSearch {
 
 	_activate(index) {
 		const result = this._results[index];
-		if (!result || this._grab?.is_revoked())
+		if (!result || !this._grab || this._grab.is_revoked())
 			return;
-		// the grab must be gone before keystrokes are sent to the app
+		const focus = this._focus;
+		const appId = this._app?.id ?? null;
 		this.close();
-		result.onActivate();
+		const deadline = GLib.get_monotonic_time() + FOCUS_WAIT_US;
+		const tryDispatch = () => {
+			const current = global.display.focus_window;
+			if (!this._getMenus || !focus || global.stage.is_grabbed || GLib.get_monotonic_time() >= deadline)
+				return true;
+			if (!current)
+				return false;
+			if (current === focus) {
+				result.onActivate(() => {
+					if (this._getMenus)
+						this._usage.record(appId, result);
+				});
+			}
+			return true;
+		};
+		if (!tryDispatch()) {
+			this._activationId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FOCUS_POLL_MS, () => {
+				const id = this._activationId;
+				this._activationId = 0;
+				if (tryDispatch())
+					return GLib.SOURCE_REMOVE;
+				this._activationId = id;
+				return GLib.SOURCE_CONTINUE;
+			});
+		}
+	}
+
+	_cancelActivation() {
+		if (this._activationId)
+			GLib.source_remove(this._activationId);
+		this._activationId = 0;
 	}
 }

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: global-menu\n"
 "Report-Msgid-Bugs-To: https://github.com/Unmade760/orbit-global-menu/issues\n"
-"POT-Creation-Date: 2026-11-27 08:59+0530\n"
+"POT-Creation-Date: 2026-11-27 13:25+0530\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -230,17 +230,31 @@ msgstr ""
 msgid "Power Off / Restart"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:90
+#: global-menu@unmade.space/menuSearch.js:112
+#: global-menu@unmade.space/menuSearch.js:113
 #: global-menu@unmade.space/prefsPages/searchShortcutRow.js:16
 msgid "Search the menus"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:179
+#: global-menu@unmade.space/menuSearch.js:145
+#, javascript-format
+msgid "Search %s menus"
+msgstr ""
+
+#: global-menu@unmade.space/menuSearch.js:278
+msgid "Loading menus…"
+msgstr ""
+
+#: global-menu@unmade.space/menuSearch.js:282
 msgid "This app has no menus to search"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:181
-msgid "No menu item matches"
+#: global-menu@unmade.space/menuSearch.js:284
+msgid "No matching menu items"
+msgstr ""
+
+#: global-menu@unmade.space/menuSearch.js:286
+msgid "Type to search the menus"
 msgstr ""
 
 #: global-menu@unmade.space/prefs.js:17

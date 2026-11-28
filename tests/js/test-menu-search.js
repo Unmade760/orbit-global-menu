@@ -3,7 +3,7 @@ import GLib from 'gi://GLib';
 import {test, run, assert} from './lib/testlib.js';
 import {EXT_DIR, importWithStubs} from './lib/stubbed.js';
 
-const {buildIndex, search, MAX_RESULTS} = await import(`file://${EXT_DIR}/searchIndex.js`);
+const {buildIndex, search, MAX_RESULTS, UsageHistory} = await import(`file://${EXT_DIR}/searchIndex.js`);
 
 const act = () => {};
 
@@ -75,7 +75,7 @@ test('disabled roots hide their whole branch and only actionable leaves enter th
     assert.deepEqual(entries[1].path, []);
 });
 
-test('literal single and double underscores survive in labels and paths', () => {
+test('literal single and double underscores survive in display labels and paths', () => {
     const entries = buildIndex([
         {label: 'App__Name', children: [{label: 'Open_Recent', onActivate: act}]},
     ]);
@@ -83,6 +83,17 @@ test('literal single and double underscores survive in labels and paths', () => 
     assert.deepEqual(labels(search(entries, 'APP__NAME OPEN_RECENT')), ['Open_Recent']);
     assert.deepEqual(search(entries, 'App_Name'), []);
     assert.deepEqual(search(entries, 'OpenRecent'), []);
+});
+
+test('raw GTK mnemonic labels are decoded once before matching and display', () => {
+    const entries = buildIndex([{label: '_App__Name', mnemonic: true, children: [
+        {label: 'Open_Recent', mnemonic: true, onActivate: act}, {label: '_New', mnemonic: true, onActivate: act},
+    ]}]);
+    assert.deepEqual(entries[0].path, ['App_Name']);
+    assert.deepEqual(labels(search(entries, 'app_name openrecent')), ['OpenRecent']);
+    assert.deepEqual(search(entries, 'appname'), []);
+    assert.deepEqual(labels(search(entries, 'new')), ['New']);
+    assert.deepEqual(search(entries, 'new')[0].ranges, [[0, 3]]);
 });
 
 test('matching uses Unicode case folding and canonical equivalence', () => {
@@ -103,15 +114,15 @@ test('every word must appear in the label or the path', () => {
 test('label matches rank above path-only matches, then menu order', () => {
     const entries = buildIndex(MENUS);
     assert.deepEqual(labels(search(entries, 'blur')),
-        ['blur-notes.txt', 'Gaussian Blur', 'Motion Blur']);
+        ['blur-notes.txt', 'Motion Blur', 'Gaussian Blur']);
     assert.deepEqual(labels(search(entries, 'filters')),
-        ['Gaussian Blur', 'Motion Blur', 'Ripple']);
+        ['Ripple', 'Motion Blur', 'Gaussian Blur']);
     const ranked = buildIndex([
         {label: 'Edit', children: [{label: 'Edit Paste', onActivate: act}]},
         {label: 'Paste', children: [{label: 'Special', onActivate: act}]},
         {label: 'View', children: [{label: 'Paste As', onActivate: act}]},
     ]);
-    assert.deepEqual(labels(search(ranked, 'paste')), ['Edit Paste', 'Paste As', 'Special']);
+    assert.deepEqual(labels(search(ranked, 'paste')), ['Paste As', 'Edit Paste', 'Special']);
 });
 
 test('results are capped', () => {
@@ -138,6 +149,267 @@ test('a large tree builds and searches quickly', () => {
         search(entries, query);
     assert.equal(entries.length, 4000);
     assert.ok(Date.now() - start < 500, 'index and six searches over 4000 items took too long');
+});
+
+const APP = [
+    {label: 'File', children: [
+        {label: 'New Tab', accel: '<Ctrl>t', onActivate: act},
+        {label: 'New Window', onActivate: act},
+        {label: 'Save', onActivate: act},
+        {label: 'Save As…', onActivate: act},
+        {label: 'Export As', children: [
+            {label: 'PNG', onActivate: act},
+            {label: 'PDF', onActivate: act},
+        ]},
+        {label: 'Close Window', onActivate: act},
+        {label: 'Quit', onActivate: act},
+    ]},
+    {label: 'Edit', children: [
+        {label: 'Undo', onActivate: act},
+        {label: 'Preferences', onActivate: act},
+        {label: 'Settings Sync', onActivate: act},
+        {label: 'Résumé Mode', onActivate: act},
+        {label: 'Straße', onActivate: act},
+        {label: 'Delete', onActivate: act},
+    ]},
+    {label: 'View', children: [
+        {label: 'Zoom In', onActivate: act},
+        {label: 'Toggle Full Screen', onActivate: act},
+        {label: 'Mute', onActivate: act},
+    ]},
+];
+
+const appIndex = () => buildIndex(APP);
+const first = (entries, query) => search(entries, query)[0]?.label;
+
+test('an exact word outranks a word prefix', () => {
+    const entries = buildIndex([{label: 'M', children: [
+        {label: 'Saved Tabs', onActivate: act},
+        {label: 'Tab Save', onActivate: act},
+    ]}]);
+    assert.deepEqual(labels(search(entries, 'save')), ['Tab Save', 'Saved Tabs']);
+});
+
+test('a word prefix outranks initials across words', () => {
+    const entries = buildIndex([{label: 'M', children: [
+        {label: 'Show Annotations', onActivate: act},
+        {label: 'Sample', onActivate: act},
+    ]}]);
+    assert.deepEqual(labels(search(entries, 'sa')), ['Sample', 'Show Annotations']);
+});
+
+test('initials and word starts across words find a command', () => {
+    const entries = appIndex();
+    assert.equal(first(entries, 'ntab'), 'New Tab');
+    assert.equal(first(entries, 'nw'), 'New Window');
+    assert.deepEqual(search(entries, 'ntab')[0].ranges, [[0, 1], [4, 7]]);
+    assert.equal(first(entries, 'tfs'), 'Toggle Full Screen');
+});
+
+test('initials outrank a substring and a substring outranks a scattered subsequence', () => {
+    const entries = buildIndex([{label: 'M', children: [
+        {label: 'Batch Edit', onActivate: act},
+        {label: 'Embed', onActivate: act},
+        {label: 'Bleed Edges', onActivate: act},
+    ]}]);
+    assert.deepEqual(labels(search(entries, 'be')), ['Batch Edit', 'Bleed Edges', 'Embed']);
+    const loose = buildIndex([{label: 'M', children: [
+        {label: 'Mute Tab', onActivate: act},
+        {label: 'Automatic', onActivate: act},
+    ]}]);
+    assert.equal(first(loose, 'tom'), 'Automatic');
+    assert.equal(first(loose, 'mtab'), 'Mute Tab');
+});
+
+test('a subsequence scores word starts and penalizes gaps', () => {
+    const entries = buildIndex([{label: 'M', children: [
+        {label: 'Motion Blur', onActivate: act},
+        {label: 'Monochrome Tablet', onActivate: act},
+    ]}]);
+    assert.equal(first(entries, 'mtnblr'), 'Motion Blur');
+    assert.deepEqual(search(entries, 'mnbl')[0].ranges, [[0, 1], [5, 6], [7, 9]]);
+    assert.equal(first(buildIndex([{label: 'Zoom', onActivate: act}]), 'zm'), 'Zoom');
+    const scattered = buildIndex([{label: 'Automatic', onActivate: act}, {label: 'Ttac', onActivate: act}]);
+    assert.deepEqual(labels(search(scattered, 'ttc')), ['Ttac', 'Automatic']);
+});
+
+test('typos are tolerated by length against label words only', () => {
+    const entries = appIndex();
+    assert.equal(first(entries, 'udno'), 'Undo');
+    assert.equal(first(entries, 'qiut'), 'Quit');
+    assert.equal(first(entries, 'prefereces'), 'Preferences');
+    assert.equal(first(entries, 'prefetemces'), 'Preferences');
+    assert.equal(first(buildIndex([{label: 'qqqqqqabc', onActivate: act}]), 'qqqqqqca'), 'qqqqqqabc');
+    assert.deepEqual(search(entries, 'qiutt'), [], 'two edits are too many below eight characters');
+    assert.deepEqual(search(entries, 'mtu'), [], 'no typo tolerance below four characters');
+    assert.deepEqual(search(entries, 'xedit'), [], 'no typo match against the path');
+    assert.deepEqual(search(entries, 'pnfx'), []);
+});
+
+test('a label typo outranks a direct hit in the path and highlights the label', () => {
+    const entries = buildIndex([{label: 'Saev', children: [
+        {label: 'X', onActivate: act}, {label: 'Save', onActivate: act},
+    ]}]);
+    const results = search(entries, 'saev');
+    assert.deepEqual(labels(results), ['Save', 'X']);
+    assert.deepEqual(results[0].ranges, [[0, 4]]);
+});
+
+test('every token must match somewhere in any order', () => {
+    const entries = appIndex();
+    assert.deepEqual(labels(search(entries, 'export png')), ['PNG']);
+    assert.deepEqual(labels(search(entries, 'png export')), ['PNG']);
+    assert.deepEqual(labels(search(entries, 'file save')), ['Save', 'Save As…']);
+    assert.deepEqual(search(entries, 'export zebra'), []);
+});
+
+test('a label match outranks a path-only match and a whole-label match comes first', () => {
+    const entries = buildIndex([
+        {label: 'Export', children: [{label: 'Image', onActivate: act}]},
+        {label: 'File', children: [{label: 'Export Image Later', onActivate: act}, {label: 'Export', onActivate: act}]},
+    ]);
+    assert.deepEqual(labels(search(entries, 'export')), ['Export', 'Export Image Later', 'Image']);
+    assert.deepEqual(labels(search(entries, 'export image')), ['Export Image Later', 'Image']);
+    const exact = appIndex();
+    assert.equal(first(exact, 'save as'), 'Save As…');
+});
+
+test('shorter labels win ties and then menu order', () => {
+    const entries = buildIndex([{label: 'M', children: [
+        {label: 'Copy Link Address', onActivate: act},
+        {label: 'Copy Link', onActivate: act},
+        {label: 'Copy Path', onActivate: act},
+    ]}]);
+    assert.deepEqual(labels(search(entries, 'copy')), ['Copy Link', 'Copy Path', 'Copy Link Address']);
+});
+
+test('synonyms find commands and rank below every direct hit', () => {
+    const entries = appIndex();
+    assert.deepEqual(labels(search(entries, 'settings')), ['Settings Sync', 'Preferences']);
+    assert.equal(first(entries, 'options'), 'Preferences');
+    assert.equal(first(entries, 'exit'), 'Quit');
+    assert.equal(first(entries, 'remove'), 'Delete');
+    assert.equal(first(entries, 'revert'), 'Undo');
+    assert.equal(first(entries, 'enlarge'), 'Zoom In');
+    assert.equal(first(entries, 'fullscreen'), 'Toggle Full Screen');
+    assert.equal(first(entries, 'exit window'), 'Close Window');
+    assert.equal(first(entries, 'sett'), 'Settings Sync');
+    assert.deepEqual(search(entries, 'enlarge')[0].ranges, [[0, 4], [5, 7]]);
+});
+
+test('a direct path hit ranks ahead of a label synonym even with a usage boost', () => {
+    const entries = buildIndex([
+        {label: 'Preferences', onActivate: act},
+        {label: 'Settings', children: [{label: 'Brightness', onActivate: act}]},
+    ]);
+    assert.deepEqual(labels(search(entries, 'settings', undefined, entry => entry.label === 'Preferences' ? 3 : 0)),
+        ['Brightness', 'Preferences']);
+});
+
+test('multi-word synonyms match in either order alongside other tokens', () => {
+    const entries = buildIndex([{label: 'File', children: [{label: 'Close', onActivate: act}]}]);
+    assert.equal(first(entries, 'exit window'), 'Close');
+    assert.equal(first(entries, 'window exit'), 'Close');
+    assert.equal(first(entries, 'window file exit'), 'Close');
+});
+
+test('apostrophe variants match and punctuation distinguishes the whole label', () => {
+    const entries = buildIndex(['Cant', "Can't", 'Can’t', 'Canʼt'].map(label => ({label, onActivate: act})));
+    for (const query of ["Can't", 'Can’t', 'Canʼt']) {
+        const results = search(entries, query);
+        assert.deepEqual(labels(results).slice(0, 3), ["Can't", 'Can’t', 'Canʼt']);
+        assert.deepEqual(results[0].ranges, [[0, 5]]);
+    }
+    assert.equal(first(entries, 'cant'), 'Cant');
+});
+
+test('accents and case folding match on both sides', () => {
+    const entries = appIndex();
+    assert.equal(first(entries, 'resume'), 'Résumé Mode');
+    assert.equal(first(entries, 'RÉSUMÉ'), 'Résumé Mode');
+    assert.equal(first(entries, 'strasse'), 'Straße');
+    assert.deepEqual(search(entries, 'resume')[0].ranges, [[0, 6]]);
+    assert.deepEqual(search(entries, 'strass')[0].ranges, [[0, 5]]);
+    const decomposed = buildIndex([{label: 'Café Menu', onActivate: act}]);
+    assert.deepEqual(search(decomposed, 'cafe')[0].ranges, [[0, 5]]);
+});
+
+test('ellipses and trailing punctuation are ignored', () => {
+    const entries = buildIndex([{label: 'M', children: [
+        {label: 'Open…', onActivate: act},
+        {label: 'Print...', onActivate: act},
+        {label: 'Really?', onActivate: act},
+    ]}]);
+    assert.deepEqual(labels(search(entries, 'open')), ['Open…']);
+    assert.deepEqual(search(entries, 'open')[0].ranges, [[0, 4]]);
+    assert.equal(search(entries, 'print')[0].label, 'Print...');
+    assert.equal(first(entries, 'really'), 'Really?');
+});
+
+test('highlight ranges cover only label characters', () => {
+    const entries = appIndex();
+    assert.deepEqual(search(entries, 'export png')[0].ranges, [[0, 3]]);
+    assert.deepEqual(search(entries, 'save as')[0].ranges, [[0, 4], [5, 7]]);
+    assert.deepEqual(search(entries, 'tab new')[0].ranges, [[0, 3], [4, 7]]);
+});
+
+test('highlight ranges use UTF-16 offsets within and after astral letters', () => {
+    const entries = buildIndex([{label: '𐐀A', onActivate: act}]);
+    assert.deepEqual(search(entries, '𐐀')[0].ranges, [[0, 2]]);
+    assert.deepEqual(search(entries, 'a')[0].ranges, [[2, 3]]);
+});
+
+test('disabled items and separators never appear', () => {
+    const entries = buildIndex(MENUS);
+    for (const query of ['print', 'hidden', 'disabled', 'header'])
+        assert.deepEqual(search(entries, query).filter(r => ['Print', 'Hidden Blur', 'Header only'].includes(r.label)), []);
+});
+
+test('items run through search rank higher next time for the same app only', () => {
+    const entries = buildIndex([{label: 'M', children: [
+        {label: 'Copy Link', onActivate: act},
+        {label: 'Copy Path', onActivate: act},
+    ]}]);
+    const usage = new UsageHistory();
+    const boost = app => entry => usage.count(app, entry);
+    assert.deepEqual(labels(search(entries, 'copy', undefined, boost('a'))), ['Copy Link', 'Copy Path']);
+    usage.record('a', entries[1]);
+    assert.deepEqual(labels(search(entries, 'copy', undefined, boost('a'))), ['Copy Path', 'Copy Link']);
+    assert.deepEqual(labels(search(entries, 'copy', undefined, boost('b'))), ['Copy Link', 'Copy Path']);
+    assert.deepEqual(labels(usage.recent('a', entries)), ['Copy Path']);
+    usage.record('a', entries[0]);
+    assert.deepEqual(labels(usage.recent('a', entries)), ['Copy Link', 'Copy Path']);
+    assert.deepEqual(usage.recent('b', entries), []);
+});
+
+test('usage history is capped', () => {
+    const usage = new UsageHistory(3);
+    const entries = buildIndex([{label: 'M', children: Array.from({length: 5}, (_v, i) => ({label: `Item ${i}`, onActivate: act}))}]);
+    entries.forEach(entry => usage.record('a', entry));
+    assert.deepEqual(labels(usage.recent('a', entries)), ['Item 4', 'Item 3', 'Item 2']);
+    assert.equal(usage.count('a', entries[0]), 0);
+});
+
+test('5000 entries and a three-token query rank quickly', () => {
+    const tree = [{label: 'Advanced Command Number Action', children: Array.from({length: 5000}, (_v, i) => ({
+        label: `Open Document Item ${i}`, onActivate: act,
+    }))}];
+    const entries = buildIndex(tree);
+    assert.equal(entries.length, 5000);
+    const query = 'advancd commnd actin';
+    assert.equal(search(entries, query).length, MAX_RESULTS);
+    const runs = 12;
+    const start = GLib.get_monotonic_time();
+    for (let i = 0; i < runs; i++)
+        search(entries, query);
+    const ms = (GLib.get_monotonic_time() - start) / 1000 / runs;
+    print(`# search timing: ${ms.toFixed(1)} ms for 5000 entries and ${query}`);
+    assert.ok(ms < 100, `ranking took ${ms} ms`);
+});
+
+test('the subsequence comment describes the match without naming a tool', () => {
+    const source = new TextDecoder().decode(GLib.file_get_contents(`${EXT_DIR}/searchIndex.js`)[1]);
+    assert.ok(source.split('\n').includes('// tighten the match window then reward word starts and runs'));
 });
 
 test('delayed shortcut sends and action fallbacks recheck whether dispatch is safe', async () => {
@@ -176,18 +448,25 @@ export default {
     }));
     let allowed = true;
     const canActivate = () => allowed;
-    keySynth.sendShortcutAfterMenu('space', canActivate);
-    keySynth.activateActionAfterMenu('test', undefined, 'space', canActivate);
+    let dispatches = 0;
+    const dispatched = () => dispatches++;
+    keySynth.sendShortcutAfterMenu('space', canActivate, dispatched);
+    keySynth.activateActionAfterMenu('test', undefined, 'space', canActivate, dispatched);
     allowed = false;
     await waitForDispatch();
     assert.deepEqual(keys, []);
     assert.equal(calls.length, 0);
+    assert.equal(dispatches, 0);
 
     allowed = true;
-    keySynth.activateActionAfterMenu('test', undefined, 'space', canActivate);
-    keySynth.activateActionAfterMenu('test', undefined, 'space', canActivate);
+    keySynth.activateActionAfterMenu('test', undefined, 'space', canActivate, dispatched);
+    keySynth.activateActionAfterMenu('test', undefined, 'space', canActivate, dispatched);
+    keySynth.activateActionAfterMenu('test', undefined, 'space', canActivate, dispatched);
+    keySynth.sendShortcutAfterMenu('space', canActivate, dispatched);
     await waitForDispatch();
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
+    assert.deepEqual(keys.splice(0), [[32, 1], [32, 0]]);
+    assert.equal(dispatches, 1);
     const refused = {call_finish() { throw new Error('action refused'); }};
     allowed = false;
     calls[0](refused, null);
@@ -195,6 +474,8 @@ export default {
     allowed = true;
     calls[1](refused, null);
     assert.deepEqual(keys, [[32, 1], [32, 0]]);
+    calls[2]({call_finish() {}}, null);
+    assert.equal(dispatches, 3);
     keySynth.cancelPendingShortcuts();
 });
 
