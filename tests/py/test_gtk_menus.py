@@ -7,6 +7,7 @@ disabled item, a checkbox and a radio group.
 """
 
 import json
+import logging
 
 import dbus
 import pytest
@@ -21,6 +22,7 @@ from globalmenu.treelib import Tree
 from globalmenu.utils.menu import DbusMenu
 from globalmenu.utils.search_menu import SearchableDbusMenu
 from globalmenu.utils.service import MyService
+from globalmenu.utils import window as window_module
 from globalmenu.utils.window import WindowManager
 
 
@@ -478,7 +480,7 @@ def test_a_tree_carries_the_request_of_the_window_it_was_built_for():
 	assert requests == ['7']
 
 
-def test_reader_starts_with_the_latest_window_reported_to_the_service(monkeypatch):
+def service_with_reader_calls(monkeypatch):
 	session = FakeSession()
 	no_registrar(session)
 	install_gtk_app(session, MENUS, ACTIONS)
@@ -486,6 +488,7 @@ def test_reader_starts_with_the_latest_window_reported_to_the_service(monkeypatc
 	monkeypatch.setattr(dbus.service, 'BusName', lambda name, bus: None)
 	monkeypatch.setattr(dbus.service.Object, '__init__', lambda self, name, path: None)
 	monkeypatch.setattr(WindowManager, 'listeners', [])
+	monkeypatch.setattr(window_module, 'Bamf', None)
 	monkeypatch.setattr(MyService, 'WindowSwitchedSignal', lambda self, data: None)
 	service = MyService()
 	service.WindowSwitched({'request': 'old'})
@@ -500,6 +503,11 @@ def test_reader_starts_with_the_latest_window_reported_to_the_service(monkeypatc
 	session.on(*address, 'GetFocusedWindow', get_focused_window)
 	session.on(*address, 'EchoSendTopLevelMenus', lambda menus: None)
 	session.on(*address, 'EchoSendMenuTree', lambda tree, request: sent.append((json.loads(tree), request)))
+	return session, service, sent
+
+
+def test_reader_starts_with_the_latest_window_reported_to_the_service(monkeypatch):
+	_, _, sent = service_with_reader_calls(monkeypatch)
 	reader = DbusMenu()
 	try:
 		assert len(sent) == 1
@@ -508,6 +516,35 @@ def test_reader_starts_with_the_latest_window_reported_to_the_service(monkeypatc
 		assert find(tree, '_File', '_New')['enabled'] is True
 	finally:
 		reader.reset_timeout()
+
+
+def test_service_forgets_the_focused_window_when_its_app_quits(monkeypatch):
+	session, service, _ = service_with_reader_calls(monkeypatch)
+	session.quit(':1.99')
+	assert service.GetFocusedWindow()['request'] == 'latest'
+	session.quit(GTK_BUS)
+	assert service.GetFocusedWindow() == {}
+
+
+def test_reader_does_not_read_a_cached_window_whose_app_has_quit(monkeypatch):
+	# the app quit before the service saw its bus name go
+	session, _, sent = service_with_reader_calls(monkeypatch)
+	session.gone.add(GTK_BUS)
+	reader = DbusMenu()
+	try:
+		assert not [c for c in session.calls if c[0] == GTK_BUS]
+		assert sent == [([], '')]
+	finally:
+		reader.reset_timeout()
+
+
+def test_introspection_error_for_a_gone_app_is_not_logged(caplog):
+	logger = logging.getLogger('dbus.proxies')
+	for name in ('org.freedesktop.DBus.Error.ServiceUnknown', 'org.freedesktop.DBus.Error.AccessDenied'):
+		error = dbus.exceptions.DBusException('gone', name=name)
+		logger.error('Introspect error on %s:%s: %s.%s: %s', GTK_BUS, GTK_PROPS['_GTK_MENUBAR_OBJECT_PATH'],
+			error.__class__.__module__, error.__class__.__name__, error)
+	assert [r.args[-1].get_dbus_name() for r in caplog.records] == ['org.freedesktop.DBus.Error.AccessDenied']
 
 
 def test_search_tree_marks_empty_submenus_placeholders_and_actions():

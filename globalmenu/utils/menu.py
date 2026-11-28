@@ -30,6 +30,10 @@ class DbusMenu:
 			window_data = proxy.GetFocusedWindow(timeout=CLIENT_TIMEOUT)
 		except dbus.exceptions.DBusException:
 			window_data = {}
+		# the cached window may belong to an app that has quit since
+		exporter = window_data.get('gtk_unique_bus_name')
+		if exporter and not self.session.name_has_owner(exporter):
+			window_data = {}
 		self.window = WindowManager.new_window(window_data)
 		self._init_window()
 		self._listen_menu_activated()

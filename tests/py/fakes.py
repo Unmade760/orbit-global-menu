@@ -75,9 +75,24 @@ class FakeSession:
 		self.handlers = {}
 		self.calls = []
 		self.signals = []
+		self.gone = set()
+		self.receivers = []
 
 	def get_object(self, bus_name, path):
 		return FakeObject(self, bus_name, path)
+
+	def name_has_owner(self, name):
+		return name not in self.gone
+
+	def add_signal_receiver(self, handler, signal_name, interface, bus_name, path):
+		self.receivers.append((signal_name, handler))
+
+	# the app owning the name has exited
+	def quit(self, name):
+		self.gone.add(name)
+		for signal_name, handler in self.receivers:
+			if signal_name == 'NameOwnerChanged':
+				handler(name, name, '')
 
 	def on(self, bus_name, path, iface, member, handler):
 		self.handlers[(bus_name, path, iface, member)] = handler

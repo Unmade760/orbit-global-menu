@@ -54,8 +54,16 @@ class MyService(dbus.service.Object):
 
 	def __init__(self):
 		self._focused_window = {}
-		self.bus_name = dbus.service.BusName(self.BUS_NAME, bus=dbus.SessionBus())
+		bus = dbus.SessionBus()
+		bus.add_signal_receiver(self._name_owner_changed, 'NameOwnerChanged',
+			'org.freedesktop.DBus', 'org.freedesktop.DBus', '/org/freedesktop/DBus')
+		self.bus_name = dbus.service.BusName(self.BUS_NAME, bus=bus)
 		dbus.service.Object.__init__(self, self.bus_name, self.BUS_PATH)
+
+	# a reader that starts later must not get a window whose app has quit
+	def _name_owner_changed(self, name, old_owner, new_owner):
+		if not new_owner and name == self._focused_window.get('gtk_unique_bus_name'):
+			self._focused_window = {}
 
 	@dbus.service.signal(BUS_NAME, signature='su')
 	def MenuActivated(self, menu, x):

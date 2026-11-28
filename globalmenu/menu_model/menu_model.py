@@ -2,6 +2,7 @@
 
 import dbus
 import functools
+import logging
 import traceback
 import time
 
@@ -14,6 +15,20 @@ from globalmenu.menu_model.menu_item import DbusGtkMenuItem, DbusAppMenuItem
 # a frozen app would hold the daemon for 25 seconds
 # so time out client calls early
 CLIENT_TIMEOUT = 2
+
+GONE_ERRORS = ('org.freedesktop.DBus.Error.ServiceUnknown', 'org.freedesktop.DBus.Error.NameHasNoOwner')
+
+
+# an app that quits while it is read fails the queued call anyway
+# so the proxy introspection error for it is noise
+def _keep_proxy_record(record):
+	error = record.args[-1] if isinstance(record.args, tuple) and record.args else None
+	return not (str(record.msg).startswith('Introspect error')
+		and isinstance(error, dbus.exceptions.DBusException)
+		and error.get_dbus_name() in GONE_ERRORS)
+
+
+logging.getLogger('dbus.proxies').addFilter(_keep_proxy_record)
 
 
 def claim_key(item, actions):
