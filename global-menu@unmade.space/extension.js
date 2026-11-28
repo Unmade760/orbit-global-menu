@@ -12,6 +12,7 @@ import {AppNameMenu} from './appNameMenu.js';
 import {createManager as createAppearanceManager} from './appearance.js';
 import {DaemonManager} from './daemon.js';
 import {FallbackMenu} from './fallbackMenu.js';
+import {isAnyMenuOpen, setMenuOpenedHandler} from './menuBarButton.js';
 import {MenuSearch} from './menuSearch.js';
 import {NativeMenu, hasBarMenus} from './nativeMenu.js';
 import {ShortcutMenu} from './shortcutMenu.js';
@@ -25,6 +26,9 @@ const BUS_PATH = '/space/unmade/GlobalMenu';
 // mutter refuses transient for loops so bound the walk
 const MAX_TRANSIENT_STEPS = 8;
 
+// x11 gives focus back a moment after the grab ends
+const FOCUS_SETTLE_MS = 200;
+
 class MenuTreeCache {
 	constructor(size = 10) {
 		this._size = size;
@@ -32,18 +36,28 @@ class MenuTreeCache {
 		this._entries = new Map();
 	}
 
-	get(appId) {
-		return this._entries.get(appId);
+	get(appId, owner) {
+		const entry = this._entries.get(appId);
+		return owner && entry?.owner === owner ? entry.items : undefined;
 	}
 
-	store(key, items) {
-		if (this._entries.has(key))
-			this._lru.splice(this._lru.indexOf(key), 1);
+	store(key, items, owner) {
+		this.delete(key);
 		this._lru.push(key);
-		this._entries.set(key, items);
+		this._entries.set(key, {items, owner});
 
 		if (this._lru.length > this._size)
 			this._entries.delete(this._lru.shift());
+	}
+
+	delete(key) {
+		if (this._entries.delete(key))
+			this._lru.splice(this._lru.indexOf(key), 1);
+	}
+
+	clear() {
+		this._lru = [];
+		this._entries.clear();
 	}
 }
 
@@ -62,6 +76,11 @@ class MenuBar {
 		this._searchTree = null;
 		this._searchVersion = 0;
 		this._onSearchInvalidated = onSearchInvalidated;
+		this._focusHeld = false;
+		this._settleId = 0;
+		this._watchedWindows = new Set();
+		this._menuSource = null;
+		this._unmanagingWindows = new WeakSet();
 
 		this._proxy = new DaemonProxy({
 			onMenuTree: (items, request, owner, json) => {
@@ -73,16 +92,19 @@ class MenuBar {
 					this._invalidateSearch();
 				}
 				if (items.length > 0)
-					this._cache.store(this._requestApp, items);
+					this._cache.store(this._requestApp, items, owner);
 				this.setMenuTree(items);
 			},
 			onOwnerChanged: owner => {
 				this._native.invalidate();
+				this._cache.clear();
 				if (owner) {
 					this.refresh();
 				} else {
 					this._searchTree = null;
 					this._invalidateSearch();
+					this._appName.closeAllMenus();
+					this.refresh();
 				}
 			},
 		});
@@ -91,8 +113,10 @@ class MenuBar {
 		this._native.trackAppButton(this._appName.button);
 		this._shortcuts = new ShortcutMenu(uuid, () => this._syncAppItems());
 
+		setMenuOpenedHandler(() => this._cancelFocusSettle());
+		global.stage.connectObject('notify::is-grabbed', () => this._onGrabChanged(), this);
 		this._shellHandlers = [
-			[global.display, global.display.connect('notify::focus-window', () => this.refresh())],
+			[global.display, global.display.connect('notify::focus-window', () => this._onFocusChanged())],
 			[Main.overview, Main.overview.connect('showing', () => {
 				this._invalidateSearch();
 				this._closeAllMenus();
@@ -116,6 +140,7 @@ class MenuBar {
 
 	setFallback(fallbackMenu) {
 		this._fallback = fallbackMenu;
+		this._fallback?.setWindow(this._requestedFocus);
 		this._fallback?.setBlank(this._blank);
 		this._syncMenuVisibility(this._barMenusPresent);
 	}
@@ -160,26 +185,90 @@ class MenuBar {
 		this._onSearchInvalidated?.();
 	}
 
+	// x11 drops focus to the stage while an own popup holds the grab
+	_onFocusChanged() {
+		const focus = global.display.focus_window;
+		if (!focus && this._requestedFocus && !Meta.is_wayland_compositor() && isAnyMenuOpen()) {
+			this._focusHeld = true;
+			return;
+		}
+		const wasHeld = this._focusHeld;
+		this._focusHeld = false;
+		this._cancelFocusSettle();
+		if (!wasHeld || focus !== this._requestedFocus)
+			this.refresh();
+	}
+
+	_onGrabChanged() {
+		if (!this._focusHeld || global.stage.is_grabbed || isAnyMenuOpen() || this._settleId)
+			return;
+		this._settleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FOCUS_SETTLE_MS, () => {
+			this._settleId = 0;
+			if (!global.stage.is_grabbed && !isAnyMenuOpen())
+				this._onFocusChanged();
+			return GLib.SOURCE_REMOVE;
+		});
+	}
+
+	_cancelFocusSettle() {
+		if (this._settleId)
+			GLib.source_remove(this._settleId);
+		this._settleId = 0;
+	}
+
+	_watchWindows(focus, source) {
+		const windows = new Set([focus, source].filter(Boolean));
+		for (const win of this._watchedWindows) {
+			if (!windows.has(win))
+				win.disconnectObject(this);
+		}
+		for (const win of windows) {
+			if (!this._watchedWindows.has(win))
+				win.connectObject('unmanaging', () => this._onUnmanaging(win), this);
+		}
+		this._watchedWindows = windows;
+		this._menuSource = source;
+	}
+
+	_onUnmanaging(win) {
+		this._unmanagingWindows.add(win);
+		if (win === this._menuSource)
+			this._cache.delete(this._requestApp);
+		this._focusHeld = false;
+		this._cancelFocusSettle();
+		this._closeAllMenus();
+		this.refresh();
+	}
+
 	refresh() {
 		this._request = null;
-		const focus = global.display.focus_window;
+		this._requestApp = null;
+		const liveFocus = global.display.focus_window;
+		let focus = liveFocus ?? (this._focusHeld ? this._requestedFocus : null);
+		if (this._unmanagingWindows.has(focus))
+			focus = null;
 		if (focus !== this._requestedFocus) {
 			this._native.invalidate();
 			this._native.closeAllMenus();
 			this._shortcuts.closeAllMenus();
+			this._fallback?.closeAllMenus();
 		}
 		this._requestedFocus = focus;
+		this._fallback?.setWindow(focus);
 		this._searchTree = null;
 		this._invalidateSearch();
 		this._shortcutMapping = null;
 		this._blank = false;
 
-		const focusApp = this._winTracker.focus_app;
+		let focusApp = null;
+		if (focus)
+			focusApp = focus === liveFocus ? this._winTracker.focus_app : this._winTracker.get_window_app(focus);
 		this._searchApp = focusApp;
 		this._appName.setApp(focusApp, focus);
 		if (this._settings.get_boolean('hide-app-name'))
 			this._appName.closeAllMenus();
-		const win = focusApp ? this._menuWindow(focusApp) : null;
+		const win = focusApp ? this._menuWindow(focusApp, focus) : null;
+		this._watchWindows(focus, win);
 		if (!win) {
 			this._fallback?.setBlank(false);
 			this._showNothing();
@@ -201,7 +290,7 @@ class MenuBar {
 		}
 
 		const appId = focusApp.get_id();
-		const cached = this._cache.get(appId);
+		const cached = this._cache.get(appId, this._proxy.nameOwner);
 		if (cached) {
 			this.setMenuTree(cached);
 		} else if (this._shortcutMapping) {
@@ -235,7 +324,13 @@ class MenuBar {
 	_disconnectInputs() {
 		this._invalidateSearch();
 		this._onSearchInvalidated = null;
+		global.stage.disconnectObject(this);
+		setMenuOpenedHandler(null);
+		this._cancelFocusSettle();
+		this._focusHeld = false;
+		this._watchWindows(null, null);
 		this._requestedFocus = null;
+		this._fallback?.setWindow(null);
 		this._searchTree = null;
 		for (const [source, id] of this._shellHandlers)
 			source.disconnect(id);
@@ -279,14 +374,15 @@ class MenuBar {
 	_foldName() {
 		if (this._settings.get_boolean('hide-app-name'))
 			return null;
-		return this._winTracker.focus_app?.get_name() ?? null;
+		const app = this._focusHeld
+			? this._winTracker.get_window_app(this._requestedFocus) : this._winTracker.focus_app;
+		return app?.get_name() ?? null;
 	}
 
-	_menuWindow(app) {
-		let win = global.display.focus_window;
+	_menuWindow(app, win) {
 		for (let step = 0; win && step < MAX_TRANSIENT_STEPS; step++) {
 			const parent = win.get_transient_for();
-			if (!parent || this._winTracker.get_window_app(parent) !== app)
+			if (!parent || this._unmanagingWindows.has(parent) || this._winTracker.get_window_app(parent) !== app)
 				break;
 			win = parent;
 		}

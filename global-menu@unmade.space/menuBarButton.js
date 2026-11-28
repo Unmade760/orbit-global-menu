@@ -14,6 +14,17 @@ import * as Appearance from './appearance.js';
 // on the actor
 const ACCEL_OPACITY = 140;
 
+const openButtons = new Set();
+let menuOpenedHandler = null;
+
+export function isAnyMenuOpen() {
+	return openButtons.size > 0;
+}
+
+export function setMenuOpenedHandler(handler) {
+	menuOpenedHandler = handler;
+}
+
 function addAccelLabel(item, text) {
 	const label = new St.Label({
 		text,
@@ -73,13 +84,17 @@ class MenuBarButton extends PanelMenu.Button {
 				return openMenu(...args);
 			};
 		}
+		// connected before the panel menu manager so the set is current when its grab moves focus
 		this.menu.connect('open-state-changed', (menu, open) => {
 			if (open) {
+				openButtons.add(this);
+				menuOpenedHandler?.();
 				if (!this._globalMenuAppName && typeof this._itemsSource === 'function')
 					this._rebuild(this._itemsSource());
 				Appearance.onMenuOpened(this);
 				params.onOpen?.(this);
 			} else {
+				openButtons.delete(this);
 				params.onClose?.(this);
 			}
 		});

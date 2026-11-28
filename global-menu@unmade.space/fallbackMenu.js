@@ -29,7 +29,7 @@ const DIRECT_ACTIONS = {
 	'suspend': () => SystemActions.getDefault().activateSuspend(),
 	'log-out': () => SystemActions.getDefault().activateLogout(),
 	'power-off': () => SystemActions.getDefault().activatePowerOff(),
-	'close': () => new WindowActions().doAction('Close'),
+	'close': origin => new WindowActions(origin).doAction('Close'),
 	'show-desktop': () => minimizeEverything(),
 	'hibernate': () => hibernate(),
 };
@@ -220,7 +220,7 @@ function minimizeEverything() {
 		.forEach(w => w.minimize());
 }
 
-const ACTION_SHORTCUTS = {
+const WINDOW_SHORTCUTS = {
 	'copy': '<Ctrl>C',
 	'paste': '<Ctrl>V',
 	'cut': '<Ctrl>X',
@@ -233,13 +233,16 @@ const ACTION_SHORTCUTS = {
 	'delete-item': 'Delete',
 	'virtual-open': 'Return',
 	'properties': '<Alt>Return',
-	'screenshot-full': 'Print',
 	'screenshot-window': '<Alt>Print',
 	'snap-left': '<Super>Left',
 	'snap-right': '<Super>Right',
+	'window-menu': '<Alt>space',
+};
+
+const SHELL_SHORTCUTS = {
+	'screenshot-full': 'Print',
 	'switch-applications': '<Super>Tab',
 	'cycle-windows': '<Alt>Escape',
-	'window-menu': '<Alt>space',
 	'next-workspace': '<Super>Page_Down',
 	'previous-workspace': '<Super>Page_Up',
 	'first-workspace': '<Super>Home',
@@ -247,28 +250,33 @@ const ACTION_SHORTCUTS = {
 	'show-notifications': '<Super>V',
 };
 
-function executeFallbackAction(action) {
+function executeFallbackAction(action, origin) {
 	const direct = DIRECT_ACTIONS[action];
 	if (direct) {
 		try {
-			direct();
+			direct(origin);
 		} catch (e) {
 			console.error(`[global-menu-fallback] ${action} failed: ${e.message}`);
 		}
 		return true;
 	}
 
-	const accel = ACTION_SHORTCUTS[action];
-	if (accel) {
-		sendShortcutAfterMenu(accel);
+	const windowAccel = WINDOW_SHORTCUTS[action];
+	if (windowAccel) {
+		sendShortcutAfterMenu(windowAccel, () => global.display.focus_window === origin);
+		return true;
+	}
+	const shellAccel = SHELL_SHORTCUTS[action];
+	if (shellAccel) {
+		sendShortcutAfterMenu(shellAccel);
 		return true;
 	}
 
 	return false;
 }
 
-function windowMenuSpecs() {
-	const windowActions = new WindowActions();
+function windowMenuSpecs(origin) {
+	const windowActions = new WindowActions(origin);
 	const actions = windowActions.getActions();
 	const specs = actions.length === 0
 		? [{label: _('No Window'), enabled: false}]
@@ -278,25 +286,29 @@ function windowMenuSpecs() {
 		}));
 	specs.push(
 		{separator: true},
-		actionSpec('Snap Window Left', 'snap-left'),
-		actionSpec('Snap Window Right', 'snap-right'),
+		actionSpec('Snap Window Left', 'snap-left', origin),
+		actionSpec('Snap Window Right', 'snap-right', origin),
 		{separator: true},
-		actionSpec('Switch Between Applications', 'switch-applications'),
-		actionSpec('Cycle Through Windows', 'cycle-windows'),
-		actionSpec('Window Menu', 'window-menu')
+		actionSpec('Switch Between Applications', 'switch-applications', origin),
+		actionSpec('Cycle Through Windows', 'cycle-windows', origin),
+		actionSpec('Window Menu', 'window-menu', origin)
 	);
 	return specs;
 }
 
-function actionSpec(label, action) {
-	return {label: _(label), accel: ACTION_SHORTCUTS[action], onActivate: () => executeFallbackAction(action)};
+function actionSpec(label, action, origin) {
+	return {
+		label: _(label),
+		accel: WINDOW_SHORTCUTS[action] ?? SHELL_SHORTCUTS[action],
+		onActivate: () => executeFallbackAction(action, origin),
+	};
 }
 
-function toSpecs(items) {
+function toSpecs(items, origin) {
 	return items.map(item => {
 		if (item.separator)
 			return {separator: true};
-		const spec = actionSpec(item.label, item.action);
+		const spec = actionSpec(item.label, item.action, origin);
 		if (item.requires && !SystemActions.getDefault()[item.requires])
 			spec.enabled = false;
 		return spec;
@@ -353,7 +365,6 @@ const MENU_DATA = [
 	},
 	{
 		label: N_('System'),
-		live: true,
 		items: [
 			{label: N_('Show Applications'), action: 'show-applications'},
 			{label: N_('Show Notifications'), action: 'show-notifications'},
@@ -376,21 +387,24 @@ const MENU_DATA = [
 export class FallbackMenu {
 	constructor(uuid) {
 		this._buttons = [];
+		this._window = null;
 		this._showTimeoutId = 0;
 		this._blank = false;
 
 		MENU_DATA.forEach((entry, index) => {
 			const btn = new MenuBarButton(_(entry.label));
 			if (entry.windowActions)
-				btn.setItems(windowMenuSpecs);
-			else if (entry.live)
-				btn.setItems(() => toSpecs(entry.items));
+				btn.setItems(() => windowMenuSpecs(this._window));
 			else
-				btn.setItems(toSpecs(entry.items));
+				btn.setItems(() => toSpecs(entry.items, this._window));
 			btn.hide();
 			addBarButton(`${uuid}-fallback-${index + 1}`, btn, index + 1, {afterMenus: true});
 			this._buttons.push(btn);
 		});
+	}
+
+	setWindow(win) {
+		this._window = win;
 	}
 
 	setBlank(blank) {
@@ -426,6 +440,7 @@ export class FallbackMenu {
 		cancelFileOperations();
 		this._buttons.forEach(btn => btn.destroy());
 		this._buttons = [];
+		this._window = null;
 	}
 
 	_cancelPendingShow() {

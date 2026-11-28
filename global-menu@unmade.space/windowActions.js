@@ -44,9 +44,14 @@ export function cancelPendingActions() {
 }
 
 export class WindowActions {
-	constructor() {
-		this._win = global.display.get_focus_window();
+	constructor(win = global.display.get_focus_window()) {
+		this._win = win;
 		this.actions = [];
+	}
+
+	// mutter drops a window from its lists when unmanage starts
+	_isManaged() {
+		return !!this._win && global.display.list_all_windows().includes(this._win);
 	}
 
 	getActions() {
@@ -138,7 +143,7 @@ export class WindowActions {
 			action = action.slice(0, -2);
 
 		const win = this._win;
-		if (!win)
+		if (!this._isManaged())
 			return;
 
 		switch (action) {
@@ -203,6 +208,8 @@ export class WindowActions {
 		const win = this._win;
 		const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, GRAB_DELAY_MS, () => {
 			pendingGrabs.delete(id);
+			if (!this._isManaged())
+				return GLib.SOURCE_REMOVE;
 			const backend = global.stage.context.get_backend();
 			const seat = backend.get_default_seat();
 			const time = global.get_current_time();
@@ -224,8 +231,10 @@ export class WindowActions {
 
 	_moveToMonitor(dir) {
 		const monitorIndex = this._win.get_monitor();
+		if (monitorIndex < 0 || monitorIndex >= global.display.get_n_monitors())
+			return;
 		const target = global.display.get_monitor_neighbor_index(monitorIndex, dir);
-		if (target !== -1)
+		if (target >= 0 && target < global.display.get_n_monitors())
 			this._win.move_to_monitor(target);
 	}
 }

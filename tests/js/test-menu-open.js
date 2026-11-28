@@ -1,10 +1,11 @@
 import GLib from 'gi://GLib';
+import System from 'system';
 
 import {test, run, assert} from './lib/testlib.js';
 import {EXT_DIR, importWithStubs} from './lib/stubbed.js';
 
 const state = globalThis.gmMenuOpen = {};
-globalThis.global = {get_pointer: () => [0, 0, 0]};
+globalThis.global = {get_pointer: () => [0, 0, 0], display: {focus_window: null}};
 
 const decoder = new TextDecoder();
 const readSource = name => decoder.decode(GLib.file_get_contents(`${EXT_DIR}/${name}`)[1]);
@@ -131,6 +132,40 @@ function setup() {
         source => appName.setAppItems(source));
     native.trackAppButton(appName.button);
     return {appName, native, requests: () => requests};
+}
+
+function nextIdle() {
+    return new Promise(resolve => GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+        resolve();
+        return GLib.SOURCE_REMOVE;
+    }));
+}
+
+for (const operation of ['close', 'destroy']) {
+    test(`${operation} of the last popup releases its window`, async () => {
+        const {appName, native} = setup();
+        const display = globalThis.global.display;
+        try {
+            display.focus_window = {};
+            const windowRef = new WeakRef(display.focus_window);
+            native.setItems(tree);
+            const {menu} = state.buttons.get('test-native-0');
+            menu.open();
+            assert.equal(menu.isOpen, true);
+            display.focus_window = null;
+            if (operation === 'close')
+                menu.close();
+            else
+                native.destroy();
+            await nextIdle();
+            System.gc();
+            assert.equal(windowRef.deref(), undefined);
+        } finally {
+            native.destroy();
+            appName.destroy();
+            display.focus_window = null;
+        }
+    });
 }
 
 test('desktop click leaves no popup, grab or deferred rebuild before opening a focused name menu', () => {

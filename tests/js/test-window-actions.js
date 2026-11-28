@@ -67,6 +67,9 @@ function window48(t, maximized) {
         is_above: () => false,
         is_on_all_workspaces: () => false,
         get_monitor: () => 0,
+        move_to_monitor(monitor) {
+            t.calls.push(['move_to_monitor', monitor]);
+        },
         maximized_horizontally: maximized === true || (maximized & 1) !== 0,
         maximized_vertically: maximized === true || (maximized & 2) !== 0,
         maximize(flags) {
@@ -111,14 +114,23 @@ function window49(t, maximized) {
     return win;
 }
 
-function setup(makeWindow, backend, maximized = false) {
+function setup(makeWindow, backend, maximized = false, monitors = 1) {
     const t = {calls: [], timeouts: [], removed: []};
     globalThis.gmTest = t;
     const win = makeWindow(t, maximized);
+    t.win = win;
+    t.managed = [win];
     globalThis.global = {
         display: {
             get_focus_window: () => win,
-            get_n_monitors: () => 1,
+            get_n_monitors: () => monitors,
+            list_all_windows: () => t.managed,
+            // mutter dereferences a null logical monitor for an index of -1
+            get_monitor_neighbor_index: index => {
+                if (index < 0 || index >= monitors)
+                    throw new Error('null logical monitor');
+                return (index + 1) % monitors;
+            },
         },
         stage: {context: {get_backend: () => backend}},
         get_current_time: () => 4242,
@@ -208,6 +220,36 @@ test('a grab waiting on its timeout is cancelled on disable', () => {
     new WindowActions().doAction('Move');
     cancelPendingActions();
     assert.deepEqual(t.removed, [1]);
+});
+
+test('an unmanaged window takes no action', () => {
+    const t = setup(window49, backend49);
+    const actions = new WindowActions();
+    t.managed.length = 0;
+    actions.doAction('Maximize');
+    actions.doAction('Close');
+    assert.deepEqual(t.calls, []);
+});
+
+test('Move to Monitor on a window with no monitor does nothing', () => {
+    const t = setup(window49, backend49, false, 2);
+    t.win.get_monitor = () => -1;
+    new WindowActions().doAction('Move to Monitor Right');
+    assert.deepEqual(t.calls, []);
+});
+
+test('Move to Monitor moves a managed window to the neighbour', () => {
+    const t = setup(window49, backend49, false, 2);
+    new WindowActions().doAction('Move to Monitor Right');
+    assert.deepEqual(t.calls, [['move_to_monitor', 1]]);
+});
+
+test('a move grab is not started once its window is unmanaged', () => {
+    const t = setup(window49, backend49);
+    new WindowActions().doAction('Move');
+    t.managed.length = 0;
+    fireGrabs(t);
+    assert.deepEqual(t.calls, []);
 });
 
 await run();

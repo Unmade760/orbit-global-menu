@@ -8,6 +8,7 @@ import {test, skip, run, assert} from './lib/testlib.js';
 import {importWithStubs, EXT_DIR} from './lib/stubbed.js';
 
 const MENU_BAR_BUTTON_STUB = `
+export const menuWindow = () => globalThis.global.display.focus_window;
 export class MenuBarButton {
     constructor(label, params = {}) {
         this.label = label;
@@ -31,7 +32,11 @@ export function addBarButton(id, button, rank) {
 }
 `;
 const WINDOW_ACTIONS_STUB = `
-export class WindowActions { getActions() { return []; } doAction() {} }
+export class WindowActions {
+    constructor(win) { this.win = win; }
+    getActions() { return []; }
+    doAction(action) { globalThis.gmTest.windowActions.push([action, this.win]); }
+}
 export const actionLabel = action => action;
 `;
 const SYSTEM_ACTIONS_STUB = `
@@ -68,7 +73,10 @@ const SHELL_STUB = 'export default {WindowTracker: {get_default: () => ({focus_a
 const CLUTTER_STUB = 'export default {KEY_Escape: 0xff1b};\n';
 const KEY_SYNTH_STUB = `
 export function sendShortcut(accel) { globalThis.gmTest.sent.push('now ' + accel); return true; }
-export function sendShortcutAfterMenu(accel) { globalThis.gmTest.sent.push('after menu ' + accel); }
+export function sendShortcutAfterMenu(accel, canActivate) {
+    globalThis.gmTest.sent.push('after menu ' + accel);
+    globalThis.gmTest.guards.push(canActivate);
+}
 export function setDebug() {}
 `;
 
@@ -105,7 +113,8 @@ const {AppNameMenu, appNameLabel} = await importWithStubs('appNameMenu.js', {
 
 function reset(focusApp = null) {
     globalThis.gmTest = {buttons: [], added: [], dialogs: [], focusApp, panel: null, sent: [], screenshotUI: 0,
-        can: {lock: true, suspend: true, logout: true, powerOff: true}};
+        guards: [], windowActions: [], can: {lock: true, suspend: true, logout: true, powerOff: true}};
+    globalThis.global = {display: {focus_window: null}};
     return globalThis.gmTest;
 }
 
@@ -288,6 +297,69 @@ test('a keystroke item waits for the menu to release its grab', () => {
     new FallbackMenu('uuid');
     specsOf(t.buttons.find(b => b.label === 'Edit')).find(s => s.label === 'Copy').onActivate();
     assert.deepEqual(t.sent, ['after menu <Ctrl>C']);
+});
+
+test('a keystroke item is dropped when another window took focus before it is sent', () => {
+    const t = reset();
+    const editor = {title: 'editor'};
+    global.display.focus_window = editor;
+    const fallback = new FallbackMenu('uuid');
+    fallback.setWindow?.(editor);
+    specsOf(t.buttons.find(b => b.label === 'Edit')).find(s => s.label === 'Paste').onActivate();
+    assert.deepEqual(t.sent, ['after menu <Ctrl>V']);
+    const [guard] = t.guards;
+    assert.equal(typeof guard, 'function', 'the send is guarded');
+    global.display.focus_window = {title: 'other'};
+    assert.equal(guard(), false);
+    global.display.focus_window = editor;
+    assert.equal(guard(), true);
+});
+
+test('Close Window acts on the window the menu was built for, not the focus at activation', () => {
+    const t = reset();
+    const editor = {title: 'editor'};
+    global.display.focus_window = editor;
+    const fallback = new FallbackMenu('uuid');
+    fallback.setWindow?.(editor);
+    const close = specsOf(t.buttons.find(b => b.label === 'File')).find(s => s.label === 'Close Window');
+    global.display.focus_window = null;
+    close.onActivate();
+    assert.deepEqual(t.windowActions, [['Close', editor]]);
+});
+
+test('Paste uses the displayed window when X11 has yet to restore focus on reopen', () => {
+    const t = reset();
+    const editor = {title: 'editor'};
+    const fallback = new FallbackMenu('uuid');
+    fallback.setWindow?.(editor);
+    const paste = specsOf(t.buttons.find(b => b.label === 'Edit')).find(s => s.label === 'Paste');
+    paste.onActivate();
+    global.display.focus_window = editor;
+    assert.deepEqual(t.sent, ['after menu <Ctrl>V']);
+    assert.equal(t.guards[0](), true);
+});
+
+test('Shell-wide fallback chords still dispatch after another window takes focus', () => {
+    const t = reset();
+    const editor = {title: 'editor'};
+    global.display.focus_window = editor;
+    const fallback = new FallbackMenu('uuid');
+    fallback.setWindow?.(editor);
+    const commands = [
+        ['System', 'Show Applications', '<Super>A'],
+        ['System', 'Show Notifications', '<Super>V'],
+        ['Edit', 'Take Screenshot', 'Print'],
+        ['Go', 'Next Workspace', '<Super>Page_Down'],
+        ['Go', 'Previous Workspace', '<Super>Page_Up'],
+        ['Go', 'First Workspace', '<Super>Home'],
+        ['Window', 'Switch Between Applications', '<Super>Tab'],
+        ['Window', 'Cycle Through Windows', '<Alt>Escape'],
+    ];
+    for (const [menu, label] of commands)
+        specsOf(t.buttons.find(b => b.label === menu)).find(s => s.label === label).onActivate();
+    global.display.focus_window = {title: 'other'};
+    assert.deepEqual(t.sent, commands.map(([, , accel]) => `after menu ${accel}`));
+    assert.deepEqual(t.guards.map(guard => guard?.() ?? true), commands.map(() => true));
 });
 
 test('Screenshot of Area opens the screenshot UI and sends no keystroke', () => {

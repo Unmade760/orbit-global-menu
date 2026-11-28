@@ -140,13 +140,16 @@ function liveInputs() {
 const FALLBACK_STUB = `
 export class FallbackMenu {
     constructor() { globalThis.gmTest.event('fallback.new'); }
+    setWindow(win) { globalThis.gmTest.fallbackWindow = win; }
     setNativeMenusPresent(present) { globalThis.gmTest.event('fallback.present ' + present); }
     setBlank(blank) { if (blank) globalThis.gmTest.event('fallback.blank'); }
-    closeAllMenus() {}
+    closeAllMenus() { globalThis.gmTest.event('fallback.closeAll'); }
     destroy() { globalThis.gmTest.event('fallback.destroy'); }
 }
 `;
 const MENU_BAR_BUTTON_STUB = `
+export const isAnyMenuOpen = () => globalThis.gmTest.menuOpen;
+export const setMenuOpenedHandler = handler => { globalThis.gmTest.menuOpenedHandler = handler; };
 export class MenuBarButton {
     constructor(label) {
         this.label = label;
@@ -285,7 +288,8 @@ const {default: GlobalMenuExtension} = await importWithStubs('extension.js', {
         'resource:///gm-test/Shell.js':
             'export default {WindowTracker: {get_default: () => globalThis.gmTest.tracker}, ActionMode: {NORMAL: 1}};\n',
         'resource:///gm-test/Meta.js':
-            `export default {WindowClientType: {WAYLAND: ${CLIENT_WAYLAND}, X11: ${CLIENT_X11}}, KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}};\n`,
+            `export default {WindowClientType: {WAYLAND: ${CLIENT_WAYLAND}, X11: ${CLIENT_X11}},
+                KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}, is_wayland_compositor: () => globalThis.gmTest.wayland};\n`,
         'resource:///org/gnome/shell/extensions/extension.js': `
 export class Extension {
     constructor() { this.uuid = 'test@uuid'; this.dir = {get_child: () => null}; }
@@ -429,7 +433,7 @@ function makeApp(id) {
  * on a window that exports a menubar; `xid` makes it an X11 window.
  */
 function makeWindow(app, {title = 'Main', transientFor = null, attached = false, xid = null, menubar = false} = {}) {
-    const win = {
+    const win = Object.assign(new Emitter(), {
         app,
         get_transient_for: () => transientFor,
         is_attached_dialog: () => attached,
@@ -438,7 +442,7 @@ function makeWindow(app, {title = 'Main', transientFor = null, attached = false,
         get_description: () => (xid ? `${xid} (${title})` : `W7 (${title})`),
         get_wm_class: () => app.get_id(),
         get_wm_class_instance: () => null,
-    };
+    });
     if (menubar) {
         win.gtk_unique_bus_name = `:1.${app.get_id().length}`;
         win.gtk_menubar_object_path = `/org/example/${title}/menubar`;
@@ -476,6 +480,10 @@ function reset() {
     t.settings.values['enable-fallback-menu'] = true;
     t.settings.values['hide-app-name'] = false;
     t.appButton = null;
+    t.fallbackWindow = null;
+    t.menuOpen = false;
+    t.menuOpenedHandler = null;
+    t.wayland = false;
     t.mapping = null;
     t.loads = [];
     t.nativeProxy = null;
@@ -710,6 +718,209 @@ test('a fold-only native tree suppresses fallback and still takes priority over 
     });
 });
 
+function openOwnPopup() {
+    t.menuOpen = true;
+    t.appButton.menu.isOpen = true;
+    t.menuOpenedHandler?.();
+    t.stage.is_grabbed = true;
+    t.stage.emit('notify::is-grabbed');
+    focus(null);
+}
+
+function releaseGrab() {
+    t.menuOpen = false;
+    t.appButton.menu.isOpen = false;
+    t.stage.is_grabbed = false;
+    t.stage.emit('notify::is-grabbed');
+}
+
+test('a null focus under an own popup grab keeps the bar, its menus and the open popup', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    await session(async (_ext, daemon) => {
+        await connected(daemon, main);
+        daemon.sendTree(TREE, daemon.lastWindowData().request);
+        await until(() => trees().length > 0, 'the tree');
+        const before = t.events.length;
+        openOwnPopup();
+        const during = t.events.slice(before);
+        assert.ok(!during.includes('native.clear'), 'native menus kept');
+        assert.ok(!during.includes('fallback.closeAll'), 'fallback popups kept');
+        assert.ok(!during.some(e => e.startsWith('fallback.present')), 'bar not rebuilt');
+        assert.equal(t.appButton.menu.isOpen, true, 'popup stays open');
+        assert.equal(t.appButton.label, app.get_name());
+        releaseGrab();
+        focus(main);
+        await wait(300);
+        assert.ok(!t.events.slice(before).includes('native.clear'), 'focus coming back clears nothing');
+        assert.equal(t.appButton.label, app.get_name());
+    });
+});
+
+test('a tree received under an X11 popup grab stays folded into the app name', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    await session(async (_ext, daemon) => {
+        await connected(daemon, main);
+        openOwnPopup();
+        daemon.sendTree([{label: app.get_name(), children: [{label: 'About'}]}], daemon.lastWindowData().request);
+        await until(() => trees().length > 0, 'the tree while grabbed');
+        assert.equal(t.appButton.items()[0].label, 'About');
+        releaseGrab();
+        focus(main);
+    });
+});
+
+test('after the grab ends with focus still away the bar follows the real focus', async () => {
+    reset();
+    focusedMainWindow();
+    await session(async () => {
+        openOwnPopup();
+        assert.ok(t.appButton.label !== 'Desktop', 'held while grabbed');
+        releaseGrab();
+        await until(() => t.appButton.label === 'Desktop', 'the desktop label', 1000);
+    }, {daemonFirst: false});
+});
+
+test('a new popup cancels the earlier settle and gets its own settle on close', async () => {
+    reset();
+    focusedMainWindow();
+    const other = makeWindow(makeApp('org.example.Viewer'));
+    await session(async ext => {
+        openOwnPopup();
+        releaseGrab();
+        assert.ok(ext._menubar._settleId);
+        focus(other);
+        openOwnPopup();
+        await wait(250);
+        assert.equal(t.appButton.label, other.app.get_name());
+        assert.equal(t.appButton.menu.isOpen, true);
+        releaseGrab();
+        await until(() => t.appButton.label === 'Desktop', 'the second settle');
+    }, {daemonFirst: false});
+});
+
+test('reopening before X11 restores focus cancels the pending settle immediately', async () => {
+    reset();
+    const {main} = focusedMainWindow();
+    await session(ext => {
+        openOwnPopup();
+        releaseGrab();
+        assert.ok(ext._menubar._settleId);
+        openOwnPopup();
+        assert.equal(ext._menubar._settleId, 0);
+        assert.equal(t.fallbackWindow, main);
+    }, {daemonFirst: false});
+    assert.equal(t.fallbackWindow, null);
+});
+
+test('on Wayland an empty workspace clears the bar even with a popup grabbed', async () => {
+    reset();
+    t.wayland = true;
+    focusedMainWindow();
+    await session(() => {
+        openOwnPopup();
+        assert.equal(t.appButton.label, 'Desktop');
+        assert.equal(t.appButton.menu.isOpen, false);
+    }, {daemonFirst: false});
+});
+
+test('a null focus with no own popup open still clears the bar at once', async () => {
+    reset();
+    focusedMainWindow();
+    await session(() => {
+        t.stage.is_grabbed = true;
+        focus(null);
+        assert.equal(t.appButton.label, 'Desktop');
+    }, {daemonFirst: false});
+});
+
+test('unmanaging the menu window closes every popup even while focus is held', async () => {
+    reset();
+    const {main} = focusedMainWindow();
+    await session(() => {
+        openOwnPopup();
+        const before = t.events.length;
+        main.emit('unmanaging');
+        assert.equal(t.appButton.menu.isOpen, false, 'name popup closed');
+        assert.ok(t.events.slice(before).includes('fallback.closeAll'), 'fallback popups closed');
+        assert.equal(t.appButton.label, 'Desktop', 'the bar follows the real focus');
+    }, {daemonFirst: false});
+});
+
+test('unmanaging the native menu source closes the popup while the focused transient survives', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    const chooser = makeWindow(app, {title: 'Open', transientFor: main, menubar: true});
+    await session(async (_ext, daemon) => {
+        await connected(daemon, main);
+        await focusAndReport(daemon, chooser);
+        assert.equal(daemon.lastWindowData().gtk_menubar_object_path, '/org/example/Main/menubar');
+        daemon.sendTree(TREE, daemon.lastWindowData().request);
+        await until(() => trees().length > 0, 'the parent tree');
+        t.appButton.menu.isOpen = true;
+        const before = t.events.length;
+        const calls = daemon.count('WindowSwitched');
+        main.emit('unmanaging');
+        assert.equal(t.appButton.menu.isOpen, false);
+        assert.ok(t.events.slice(before).includes('native.clear'));
+        assert.equal(main.handlerCount, 0);
+        assert.equal(chooser.handlerCount, 1);
+        await until(() => daemon.count('WindowSwitched') > calls, 'the transient request');
+        assert.equal(daemon.lastWindowData().gtk_menubar_object_path, '/org/example/Open/menubar');
+    });
+});
+
+test('a real focus change closes the fallback popups', async () => {
+    reset();
+    focusedMainWindow();
+    await session(() => {
+        const before = t.events.length;
+        focus(makeWindow(makeApp('org.example.Viewer')));
+        assert.ok(t.events.slice(before).includes('fallback.closeAll'));
+    }, {daemonFirst: false});
+});
+
+test('owner loss closes a name popup showing folded native items on Wayland', async () => {
+    reset();
+    t.wayland = true;
+    const {main} = focusedMainWindow();
+    await session(async (_ext, daemon) => {
+        await connected(daemon, main);
+        daemon.sendTree([{appMenu: true, children: [{label: 'Native Prefs'}]}], daemon.lastWindowData().request);
+        await until(() => trees().length > 0, 'the folded tree');
+        assert.ok(t.appButton.items().some(item => item.label === 'Native Prefs'));
+        t.appButton.menu.isOpen = true;
+        const before = t.events.length;
+        daemon.stop();
+        await until(() => t.events.slice(before).includes('native.clear'), 'the shown tree dropped');
+        assert.equal(t.appButton.menu.isOpen, false);
+        assert.equal(t.display.focus_window, main);
+        assert.ok(!t.appButton.items().some(item => item.label === 'Native Prefs'));
+    });
+});
+
+test('native menus from a daemon that lost its name are dropped and not restored from the cache', async () => {
+    reset();
+    const {main} = focusedMainWindow();
+    const other = makeWindow(makeApp('org.example.Viewer'));
+    await session(async (_ext, daemon) => {
+        await connected(daemon, main);
+        daemon.sendTree(TREE, daemon.lastWindowData().request);
+        await until(() => trees().length > 0, 'the tree');
+        const before = t.events.length;
+        daemon.stop();
+        await until(() => t.events.slice(before).includes('native.clear'), 'the shown tree dropped');
+        assert.equal(t.events.filter(e => e.startsWith('fallback.present')).at(-1), 'fallback.present false');
+        focus(other);
+        const back = t.events.length;
+        focus(main);
+        const after = t.events.slice(back);
+        assert.ok(!after.some(e => e.startsWith('native.setItems')), 'no cached tree');
+        assert.equal(after.filter(e => e.startsWith('fallback.present')).at(-1), 'fallback.present false');
+    });
+});
+
 // The mapping files are read without blocking the shell
 
 test('enable() reads the mappings asynchronously and refreshes when they are in', async () => {
@@ -913,6 +1124,17 @@ test('disable disconnects every input before it destroys a menu, in reverse orde
     assert.deepEqual(t.inputsAtDestroy.filter(([name, live]) => menus.includes(name) && live > 0), [],
         'inputs still connected');
     assert.equal(liveInputs() + t.settings.handlerCount, 0, 'every handler disconnected');
+});
+
+test('the focus grab handler is scoped to the bar and removed on disable', async () => {
+    reset();
+    focusedMainWindow();
+    await session(ext => {
+        assert.equal([...t.stage._handlers.values()].filter(handler => handler.owner === ext._menubar).length, 1);
+        assert.equal(typeof t.menuOpenedHandler, 'function');
+    }, {daemonFirst: false});
+    assert.equal(t.stage.handlerCount, 0);
+    assert.equal(t.menuOpenedHandler, null);
 });
 
 test('the search key is bound in enable and removed with the search in disable', async () => {
