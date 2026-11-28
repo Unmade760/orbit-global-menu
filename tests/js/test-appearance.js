@@ -41,7 +41,20 @@ const decoder = new TextDecoder();
 const readSource = name => decoder.decode(GLib.file_get_contents(`${EXT_DIR}/${name}`)[1]);
 
 globalThis.gmTest = {scale: 1, workAreaHeight: 1000};
-globalThis.global = {stage: {}, get_pointer: () => [0, 0, globalThis.gmTest.mods ?? 0]};
+globalThis.global = {
+    stage: Object.assign(fakeSignals(), {
+        keyFocus: null,
+        active: true,
+        get_key_focus() {
+            return this.keyFocus;
+        },
+        is_active() {
+            return this.active;
+        },
+    }),
+    display: fakeSignals(),
+    get_pointer: () => [0, 0, globalThis.gmTest.mods ?? 0],
+};
 
 const {createManager, registerButton, onMenuOpened} = await importWithStubs('appearance.js', {
     resources: {
@@ -57,6 +70,30 @@ const {createManager, registerButton, onMenuOpened} = await importWithStubs('app
 });
 
 const LTR = 1, RTL = 2;
+
+function fakeSignals() {
+    const handlers = new Set();
+    return {
+        connectObject(...args) {
+            const owner = args.pop();
+            for (let i = 0; i < args.length; i += 2)
+                handlers.add({signal: args[i], callback: args[i + 1], owner});
+        },
+        disconnectObject(owner) {
+            for (const handler of handlers) {
+                if (handler.owner === owner)
+                    handlers.delete(handler);
+            }
+        },
+        emit(signal, ...args) {
+            for (const handler of [...handlers]) {
+                if (handler.signal === signal && handlers.has(handler))
+                    handler.callback(this, ...args);
+            }
+        },
+        handlerCount: () => handlers.size,
+    };
+}
 
 function fakeSettings(values = {}) {
     const v = {
@@ -177,7 +214,12 @@ function fakeButton({appName = false, rtl = false, firstItem = true, nodes = {}}
             box: {get_children: () => [sub]},
         },
         menu: {
+            ...fakeSignals(),
             isOpen: false,
+            close() {
+                this.isOpen = false;
+                this.emit('open-state-changed', false);
+            },
             setSourceAlignment(a) {
                 btn.sourceAlignments.push(a);
             },
@@ -199,6 +241,9 @@ function fakeButton({appName = false, rtl = false, firstItem = true, nodes = {}}
                 },
                 remove_style_class_name(c) {
                     this.classes.delete(c);
+                },
+                contains(actor) {
+                    return actor === this || actor?.popup === this;
                 },
                 set_offscreen_redirect() {},
                 get_theme_node: () => nodes.actor ?? node(),
@@ -478,7 +523,7 @@ function keyEvent(btn, signal, keyval) {
 }
 
 test('shortcut labels: always shown, never hidden', () => {
-    const {settings, btn} = setup({'shortcut-labels': 'always'});
+    const {settings, manager, btn} = setup({'shortcut-labels': 'always'});
     btn.items = [accelItem()];
     onMenuOpened(btn);
     assert.equal(btn.items[0].label.visible, true);
@@ -486,11 +531,12 @@ test('shortcut labels: always shown, never hidden', () => {
     settings.values['shortcut-labels'] = 'never';
     onMenuOpened(btn);
     assert.equal(btn.items[0].label.visible, false);
+    manager.destroy();
 });
 
 test('shortcut labels: hold mode reveals them while the chosen key is down', () => {
     globalThis.gmTest.mods = 0;
-    const {btn} = setup({'shortcut-labels': 'hold', 'shortcut-hold-key': 'ctrl'});
+    const {manager, btn} = setup({'shortcut-labels': 'hold', 'shortcut-hold-key': 'ctrl'});
     btn.items = [accelItem()];
     btn.menu.isOpen = true;
     onMenuOpened(btn);
@@ -501,18 +547,153 @@ test('shortcut labels: hold mode reveals them while the chosen key is down', () 
     assert.ok(!btn.menu.actor.classes.has('global-menu-accels-held'), 'Ctrl reveals');
     keyEvent(btn, 'key-release-event', 0xffe3);
     assert.ok(btn.menu.actor.classes.has('global-menu-accels-held'), 'release hides again');
+    manager.destroy();
 });
 
 test('shortcut labels: a key already down when the menu opens shows them', () => {
     globalThis.gmTest.mods = 8;
+    const {manager, btn} = setup({'shortcut-labels': 'hold', 'shortcut-hold-key': 'alt'});
     try {
-        const {btn} = setup({'shortcut-labels': 'hold', 'shortcut-hold-key': 'alt'});
         btn.items = [accelItem()];
         onMenuOpened(btn);
         assert.ok(!btn.menu.actor.classes.has('global-menu-accels-held'));
     } finally {
+        manager.destroy();
         globalThis.gmTest.mods = 0;
     }
+});
+
+test('shortcut labels: hold mode stays active until both sides of the key are released', () => {
+    globalThis.gmTest.mods = 0;
+    const cases = [
+        {name: 'ctrl', left: 0xffe3, right: 0xffe4},
+        {name: 'alt', left: 0xffe9, right: 0xffea},
+        {name: 'shift', left: 0xffe1, right: 0xffe2},
+        {name: 'super', left: 0xffeb, right: 0xffec},
+    ];
+    for (const {name, left, right} of cases) {
+        const {manager, btn} = setup({'shortcut-labels': 'hold', 'shortcut-hold-key': name});
+        btn.items = [accelItem()];
+        btn.menu.isOpen = true;
+        onMenuOpened(btn);
+        assert.ok(btn.menu.actor.classes.has('global-menu-accels-held'), `${name} held back on open`);
+        keyEvent(btn, 'key-press-event', left);
+        assert.ok(!btn.menu.actor.classes.has('global-menu-accels-held'), `${name} left reveals`);
+        keyEvent(btn, 'key-press-event', right);
+        assert.ok(!btn.menu.actor.classes.has('global-menu-accels-held'), `${name} both pressed`);
+        keyEvent(btn, 'key-release-event', left);
+        assert.ok(!btn.menu.actor.classes.has('global-menu-accels-held'), `${name} right still holds labels`);
+        keyEvent(btn, 'key-release-event', right);
+        assert.ok(btn.menu.actor.classes.has('global-menu-accels-held'), `${name} releasing both hides again`);
+        manager.destroy();
+    }
+});
+
+function openWithCtrlHeld() {
+    globalThis.gmTest.mods = 0;
+    const {manager, btn} = setup({'shortcut-labels': 'hold', 'shortcut-hold-key': 'ctrl'});
+    const actor = btn.menu.actor;
+    const stage = globalThis.global.stage;
+    stage.keyFocus = actor;
+    btn.items = [accelItem()];
+    btn.menu.isOpen = true;
+    onMenuOpened(btn);
+    keyEvent(btn, 'key-press-event', 0xffe3);
+    keyEvent(btn, 'key-press-event', 0xffe4);
+    return {manager, btn, actor, stage, hidden: () => actor.classes.has('global-menu-accels-held')};
+}
+
+test('shortcut labels clear tracked keys when the popup closes with a key held', () => {
+    const {manager, btn, stage} = openWithCtrlHeld();
+    try {
+        assert.equal(manager._heldKeys.size, 2);
+        globalThis.gmTest.mods = 4;
+        btn.menu.close();
+        assert.equal(manager._heldKeys.size, 0, 'close clears keys immediately');
+        assert.equal(btn.menu.handlerCount(), 0);
+        assert.equal(stage.handlerCount(), 0);
+    } finally {
+        manager.destroy();
+        globalThis.gmTest.mods = 0;
+    }
+});
+
+for (const focus of ['popup', 'stage', 'window']) {
+    test(`shortcut labels clear missed releases on ${focus} focus loss`, () => {
+        const {manager, btn, stage, hidden} = openWithCtrlHeld();
+        try {
+            assert.equal(hidden(), false);
+            if (focus === 'window') {
+                globalThis.global.display.emit('notify::focus-window');
+            } else if (focus === 'stage') {
+                stage.active = false;
+                stage.emit('deactivate');
+            } else {
+                stage.keyFocus = null;
+                stage.emit('notify::key-focus');
+            }
+            assert.equal(btn.menu.isOpen, true);
+            assert.equal(hidden(), true, 'aggregate state shows both sides already up');
+            assert.equal(manager._heldKeys.size, 0);
+        } finally {
+            manager.destroy();
+            stage.active = true;
+        }
+    });
+}
+
+test('shortcut labels keep showing until the last key is released outside the popup', async () => {
+    const {manager, stage, actor, hidden} = openWithCtrlHeld();
+    try {
+        stage.keyFocus = {popup: actor};
+        stage.emit('notify::key-focus');
+        assert.equal(manager._heldKeys.size, 2, 'movement within the popup preserves tracked keys');
+
+        globalThis.gmTest.mods = 4;
+        stage.keyFocus = {};
+        stage.emit('notify::key-focus');
+        assert.equal(hidden(), false, 'aggregate state shows a key is still down');
+
+        globalThis.gmTest.mods = 0;
+        await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
+            resolve();
+            return GLib.SOURCE_REMOVE;
+        }));
+        assert.equal(hidden(), true, 'last release never reached the popup');
+        assert.equal(manager._heldKeys.size, 0);
+    } finally {
+        manager.destroy();
+        globalThis.gmTest.mods = 0;
+    }
+});
+
+test('shortcut labels hide once the mask clears after a release it still reported', async () => {
+    const {manager, btn, hidden} = openWithCtrlHeld();
+    try {
+        keyEvent(btn, 'key-release-event', 0xffe3);
+        globalThis.gmTest.mods = 4;
+        keyEvent(btn, 'key-release-event', 0xffe4);
+        assert.equal(hidden(), false, 'mask still reports ctrl at release time');
+        globalThis.gmTest.mods = 0;
+        await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
+            resolve();
+            return GLib.SOURCE_REMOVE;
+        }));
+        assert.equal(hidden(), true, 'both sides up hides labels');
+    } finally {
+        manager.destroy();
+        globalThis.gmTest.mods = 0;
+    }
+});
+
+test('shortcut labels clear tracked keys and focus handlers on disable', () => {
+    const {manager, btn, stage} = openWithCtrlHeld();
+    assert.equal(manager._heldKeys.size, 2);
+    manager.destroy();
+    assert.equal(manager._heldKeys.size, 0);
+    assert.equal(btn.menu.handlerCount(), 0);
+    assert.equal(stage.handlerCount(), 0);
+    assert.equal(globalThis.global.display.handlerCount(), 0);
 });
 
 await run();

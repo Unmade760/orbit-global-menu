@@ -1,10 +1,12 @@
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const BMS_UUID = 'blur-my-shell@aunetx';
+const HOLD_CHECK_MS = 50;
 
 const APPEARANCE_KEYS = [
 	'blur-popups',
@@ -135,6 +137,10 @@ class WorkspaceIndicator {
 }
 
 export class AppearanceManager {
+	_heldKeys = new Set();
+	_holdButton = null;
+	_holdCheckId = 0;
+
 	constructor(settings) {
 		this._settings = settings;
 		this._settingsIds = APPEARANCE_KEYS.map(key =>
@@ -221,9 +227,17 @@ export class AppearanceManager {
 
 	applyShortcutLabels(btn, held) {
 		const mode = this._settings.get_string('shortcut-labels');
-		const hold = HOLD_KEYS[this._settings.get_string('shortcut-hold-key')] ?? HOLD_KEYS.alt;
-		if (held === undefined)
-			held = (global.get_pointer()[2] & hold.mask) !== 0;
+		if (held === undefined) {
+			if (mode === 'hold' && btn.menu.isOpen) {
+				this._trackHold(btn);
+				this._heldKeys.clear();
+			} else if (this._holdButton === btn) {
+				this._stopTrackingHold();
+			}
+			held = mode === 'hold' && this._holdModifierDown();
+		}
+		if (!held && this._holdButton === btn)
+			this._stopHoldCheck();
 
 		const show = mode !== 'never';
 		for (const label of accelLabels(btn.menu.box))
@@ -234,12 +248,87 @@ export class AppearanceManager {
 			btn.menu.actor.remove_style_class_name('global-menu-accels-held');
 	}
 
-	onHoldKey(btn, keyval, pressed) {
-		if (!btn.menu.isOpen || this._settings.get_string('shortcut-labels') !== 'hold')
+	_holdKey() {
+		return HOLD_KEYS[this._settings.get_string('shortcut-hold-key')] ?? HOLD_KEYS.alt;
+	}
+
+	_holdModifierDown(hold = this._holdKey()) {
+		return (global.get_pointer()[2] & hold.mask) !== 0;
+	}
+
+	_trackHold(btn) {
+		if (this._holdButton === btn)
 			return;
-		const hold = HOLD_KEYS[this._settings.get_string('shortcut-hold-key')] ?? HOLD_KEYS.alt;
-		if (hold.keyvals.includes(keyval))
-			this.applyShortcutLabels(btn, pressed);
+		this._stopTrackingHold();
+		this._holdButton = btn;
+		btn.menu.connectObject('open-state-changed', (_menu, open) => {
+			if (!open) {
+				this._stopTrackingHold();
+				this.applyShortcutLabels(btn, false);
+			}
+		}, this);
+		global.stage.connectObject('notify::key-focus', stage => {
+			const focus = stage.get_key_focus();
+			if (!stage.is_active() || !focus || !btn.menu.actor.contains(focus))
+				this._onHoldFocusLost(btn);
+		}, 'deactivate', () => this._onHoldFocusLost(btn), this);
+		global.display.connectObject('notify::focus-window', () => this._onHoldFocusLost(btn), this);
+	}
+
+	_onHoldFocusLost(btn) {
+		this._heldKeys.clear();
+		const held = this._holdModifierDown();
+		this.applyShortcutLabels(btn, held);
+		if (held)
+			this._checkHoldUntilUp(btn);
+	}
+
+	_checkHoldUntilUp(btn) {
+		if (this._holdCheckId)
+			return;
+		// the final release may go elsewhere or the mask may lag the event
+		this._holdCheckId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HOLD_CHECK_MS, () => {
+			if (this._holdModifierDown())
+				return GLib.SOURCE_CONTINUE;
+			this._holdCheckId = 0;
+			this._heldKeys.clear();
+			this.applyShortcutLabels(btn, false);
+			return GLib.SOURCE_REMOVE;
+		});
+	}
+
+	_stopHoldCheck() {
+		if (this._holdCheckId)
+			GLib.source_remove(this._holdCheckId);
+		this._holdCheckId = 0;
+	}
+
+	_stopTrackingHold() {
+		if (!this._holdButton)
+			return;
+		this._holdButton.menu.disconnectObject(this);
+		global.stage.disconnectObject(this);
+		global.display.disconnectObject(this);
+		this._holdButton = null;
+		this._heldKeys.clear();
+		this._stopHoldCheck();
+	}
+
+	onHoldKey(btn, keyval, pressed) {
+		if (this._holdButton !== btn || !btn.menu.isOpen)
+			return;
+		const hold = this._holdKey();
+		if (!hold.keyvals.includes(keyval))
+			return;
+		if (pressed)
+			this._heldKeys.add(keyval);
+		else
+			this._heldKeys.delete(keyval);
+		const tracked = hold.keyvals.some(k => this._heldKeys.has(k));
+		const held = tracked || this._holdModifierDown(hold);
+		this.applyShortcutLabels(btn, held);
+		if (held && !tracked)
+			this._checkHoldUntilUp(btn);
 	}
 
 	applyPopupBackground(btn) {
@@ -343,6 +432,7 @@ export class AppearanceManager {
 	}
 
 	destroy() {
+		this._stopTrackingHold();
 		for (const id of this._settingsIds)
 			this._settings.disconnect(id);
 		this._settingsIds = [];
