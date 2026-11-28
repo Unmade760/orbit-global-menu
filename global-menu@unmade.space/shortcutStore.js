@@ -3,6 +3,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 import {parseAccelerator} from './accelerator.js';
+import {N_} from './i18n.js';
 
 const decodeJson = bytes => JSON.parse(new TextDecoder().decode(bytes));
 
@@ -93,7 +94,7 @@ export function validateMapping(raw, stem, warnings) {
 		.filter(id => typeof id === 'string' && id.trim() !== '')
 		.map(id => id.toLowerCase());
 	if (identifiers.length === 0) {
-		warn('No usable identifiers');
+		warn(N_('No usable identifiers'));
 		return null;
 	}
 	if (!Array.isArray(raw.menus)) {

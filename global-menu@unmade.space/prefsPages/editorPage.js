@@ -92,6 +92,9 @@ export class EditorPage {
 
 		this._identifiersRow = new Adw.EntryRow({title: _('Identifiers (comma-separated)')});
 		this._identifiersRow.set_text((mapping?.identifiers ?? []).join(', '));
+		this._identifiersRow.connect('changed', () => {
+			this._identifiersRow.remove_css_class('error');
+		});
 		metaGroup.add(this._identifiersRow);
 
 		if (hasBuiltin && !hasUserFile) {
@@ -257,7 +260,14 @@ export class EditorPage {
 		const raw = buildRawMapping({appId: this._appId, name, identifiers, menus: this._menus, blank: this._blank});
 
 		const warnings = [];
-		validateMapping(raw, this._appId, warnings);
+		const valid = validateMapping(raw, this._appId, warnings);
+		if (!valid) {
+			this._identifiersRow.add_css_class('error');
+			const reason = warnings[0] ? _(warnings[0].message) : _('invalid mapping');
+			this._toast(_('Could not save: %s').replace('%s', reason));
+			return;
+		}
+		this._identifiersRow.remove_css_class('error');
 
 		try {
 			this._userAppsDir.make_directory_with_parents(null);
