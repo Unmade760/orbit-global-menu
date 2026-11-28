@@ -43,16 +43,9 @@ class DbusAppMenuItem(object):
 	def __init__(self, item, path=[]):
 		self.path  = path
 		self.action = int(item[0])
-		self.submenu = item[1].get('children-display') == 'submenu'
-		self.accel = self.get_shorcut(item[1])
-		self.separator = item[1].get('type', '') == 'separator'
-		self.label = item[1].get('label', '')
+		self._props = {}
+		self.update_props(item[1])
 		self.text = format_label(self.path + [self.label])
-		self.enabled = item[1].get('enabled', True)
-		self.visible = item[1].get('visible', True)
-		self.toggle_state = item[1].get('toggle-state', 0) == 1
-		self.toggle_type = item[1].get('toggle-type', '')
-		self.icon_data = item[1].get('icon_data', bytearray())
 		self.section = None
 		self.children = []
 
@@ -67,11 +60,17 @@ class DbusAppMenuItem(object):
 			ret += '<' + v + '>' if (i != len(shortcut) - 1) else v
 		return ret
 
-	def update_props(self, props):
-		if 'children-display' in props:
-			return
-		self.enabled = props.get('enabled', self.enabled)
-		self.label = props.get('label', self.label)
-		self.toggle_state = bool(props.get('toggle-state', self.toggle_state))
-		self.toggle_type = props.get('toggle-type', self.toggle_type)
-		self.visible = props.get('visible', self.visible)
+	def update_props(self, updated, removed=()):
+		self._props.update(updated)
+		for name in removed:
+			self._props.pop(name, None)
+		props = self._props
+		self.submenu = props.get('children-display') == 'submenu'
+		self.accel = self.get_shorcut(props)
+		self.separator = props.get('type', 'standard') == 'separator'
+		self.label = props.get('label', '')
+		self.enabled = props.get('enabled', True)
+		self.visible = props.get('visible', True)
+		self.toggle_state = props.get('toggle-state', -1) == 1
+		self.toggle_type = props.get('toggle-type', '')
+		self.icon_data = props.get('icon-data', props.get('icon_data', bytearray()))

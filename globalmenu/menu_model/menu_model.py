@@ -410,14 +410,18 @@ class DbusAppMenu(object):
 			self.actions[claim_key(menu_item, self.actions)] = menu_item.action
 
 	def on_actions_changed(self, updated, removed):
+		updates = dict(updated)
+		removals = dict(removed)
 		touched = False
-		for upd in updated:
-			item = self.tree.get_node(int(upd[0]))
+		for item_id in updates.keys() | removals.keys():
+			item = self.tree.get_node(int(item_id))
 			if item is not None:
-				item.data.update_props(upd[1])
-				if 'children-display' in upd[1]:
+				props = updates.get(item_id, {})
+				removed_props = removals.get(item_id, ())
+				item.data.update_props(props, removed_props)
+				item.tag = item.data.label
+				if 'children-display' in props or 'children-display' in removed_props:
 					self.add_timer()
-					break
 				touched = True
 		if touched:
 			self._notify()

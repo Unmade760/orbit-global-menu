@@ -9,7 +9,7 @@ from globalmenu.utils.service import MyService
 from globalmenu.handlers.default import HudMenu
 from globalmenu.handlers.global_menu import GlobalMenu
 
-from globalmenu.menu_model.menu_model import MenuModel
+from globalmenu.menu_model.menu_model import CLIENT_TIMEOUT, MenuModel
 
 
 class DbusMenu:
@@ -17,7 +17,6 @@ class DbusMenu:
 	def __init__(self):
 		self.app = None
 		self.session = dbus.SessionBus()
-		self.window = WindowManager.new_window()
 		self.tries = 0
 		self.retry_timer_id = 0
 		self.collect_timer = 0
@@ -25,11 +24,17 @@ class DbusMenu:
 		self._push_timer = 0
 		self._sent_json = None
 
+		WindowManager.add_listener(self.on_window_switched)
+		proxy = self.session.get_object(MyService.BUS_NAME, MyService.BUS_PATH)
+		try:
+			window_data = proxy.GetFocusedWindow(timeout=CLIENT_TIMEOUT)
+		except dbus.exceptions.DBusException:
+			window_data = {}
+		self.window = WindowManager.new_window(window_data)
 		self._init_window()
 		self._listen_menu_activated()
 		self._listen_hud_activated()
 		self._listen_menu_tree_signals()
-		WindowManager.add_listener(self.on_window_switched)
 
 	def _init_window(self):
 		self._menu_model = MenuModel(self.session, self.window, self._on_menu_changed)

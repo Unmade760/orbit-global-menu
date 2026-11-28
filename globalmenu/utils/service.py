@@ -53,6 +53,7 @@ class MyService(dbus.service.Object):
 	BUS_NAME = 'space.unmade.GlobalMenu'
 
 	def __init__(self):
+		self._focused_window = {}
 		self.bus_name = dbus.service.BusName(self.BUS_NAME, bus=dbus.SessionBus())
 		dbus.service.Object.__init__(self, self.bus_name, self.BUS_PATH)
 
@@ -66,7 +67,12 @@ class MyService(dbus.service.Object):
 
 	@dbus.service.method(BUS_NAME, in_signature='a{ss}')
 	def WindowSwitched(self, window_data):
+		self._focused_window = window_data
 		self.WindowSwitchedSignal(window_data)
+
+	@dbus.service.method(BUS_NAME, out_signature='a{ss}')
+	def GetFocusedWindow(self):
+		return self._focused_window
 
 	@dbus.service.signal(BUS_NAME, signature='a{ss}')
 	def WindowSwitchedSignal(self, window_data):

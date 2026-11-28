@@ -21,6 +21,7 @@ from globalmenu.treelib import Tree
 from globalmenu.utils.menu import DbusMenu
 from globalmenu.utils.search_menu import SearchableDbusMenu
 from globalmenu.utils.service import MyService
+from globalmenu.utils.window import WindowManager
 
 
 MENUS = {
@@ -475,6 +476,38 @@ def test_a_tree_carries_the_request_of_the_window_it_was_built_for():
 	menu._menu_model._update_menus()
 	menu._send_tree()
 	assert requests == ['7']
+
+
+def test_reader_starts_with_the_latest_window_reported_to_the_service(monkeypatch):
+	session = FakeSession()
+	no_registrar(session)
+	install_gtk_app(session, MENUS, ACTIONS)
+	monkeypatch.setattr(dbus, 'SessionBus', lambda: session)
+	monkeypatch.setattr(dbus.service, 'BusName', lambda name, bus: None)
+	monkeypatch.setattr(dbus.service.Object, '__init__', lambda self, name, path: None)
+	monkeypatch.setattr(WindowManager, 'listeners', [])
+	monkeypatch.setattr(MyService, 'WindowSwitchedSignal', lambda self, data: None)
+	service = MyService()
+	service.WindowSwitched({'request': 'old'})
+	service.WindowSwitched({key[1:].lower(): value for key, value in GTK_PROPS.items() if value} | {'request': 'latest'})
+	address = (MyService.BUS_NAME, MyService.BUS_PATH, None)
+	sent = []
+
+	def get_focused_window():
+		assert any(s[3].signal == 'WindowSwitchedSignal' for s in session.signals)
+		return service.GetFocusedWindow()
+
+	session.on(*address, 'GetFocusedWindow', get_focused_window)
+	session.on(*address, 'EchoSendTopLevelMenus', lambda menus: None)
+	session.on(*address, 'EchoSendMenuTree', lambda tree, request: sent.append((json.loads(tree), request)))
+	reader = DbusMenu()
+	try:
+		assert len(sent) == 1
+		tree, request = sent[0]
+		assert request == 'latest'
+		assert find(tree, '_File', '_New')['enabled'] is True
+	finally:
+		reader.reset_timeout()
 
 
 def test_search_tree_marks_empty_submenus_placeholders_and_actions():

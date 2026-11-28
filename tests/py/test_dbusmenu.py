@@ -193,6 +193,25 @@ def test_properties_update_reaches_on_changed():
 	assert find(changed[0], '_File', 'Print')['enabled'] is True
 
 
+def test_removed_properties_restore_defaults_and_reach_on_changed():
+	session, _, model, changed = changing_app(LAYOUT)
+	session.emit(DBUSMENU_BUS, DBUSMENU_PATH, 'com.canonical.dbusmenu', 'ItemsPropertiesUpdated', [], [
+		(2, ['shortcut']), (3, ['type']), (4, ['toggle-type', 'toggle-state']),
+		(5, ['visible']), (6, ['enabled']), (12, ['label']),
+	])
+	assert len(changed) == 1
+	tree = changed[0]
+	assert find(tree, '_File', 'Hidden')['enabled'] is True
+	assert find(tree, '_File', 'Print')['enabled'] is True
+	wrap = find(tree, '_File', 'Word Wrap')
+	assert (wrap['toggleType'], wrap['toggleState']) == ('', False)
+	assert 'accel' not in find(tree, '_File', '_New')
+	assert not any(node.get('separator') for node in find(tree, '_File')['children'])
+	assert 'children' not in find(tree, '_Help')
+	model.activate(wrap['key'])
+	assert [(int(c[4][0]), c[4][1]) for c in session.calls_to('Event') if c[4][1] == 'clicked'] == [(4, 'clicked')]
+
+
 def vanish(session, *members):
 	"""The dbusmenu client has exited: these calls now fail."""
 	def gone(*args):
