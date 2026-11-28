@@ -283,7 +283,7 @@ test('shorter labels win ties and then menu order', () => {
     assert.deepEqual(labels(search(entries, 'copy')), ['Copy Link', 'Copy Path', 'Copy Link Address']);
 });
 
-test('synonyms find commands and rank below every direct hit', () => {
+test('synonyms find commands and rank below every strong direct hit', () => {
     const entries = appIndex();
     assert.deepEqual(labels(search(entries, 'settings')), ['Settings Sync', 'Preferences']);
     assert.equal(first(entries, 'options'), 'Preferences');
@@ -388,6 +388,82 @@ test('usage history is capped', () => {
     entries.forEach(entry => usage.record('a', entry));
     assert.deepEqual(labels(usage.recent('a', entries)), ['Item 4', 'Item 3', 'Item 2']);
     assert.equal(usage.count('a', entries[0]), 0);
+});
+
+const item = label => ({label, mnemonic: true, onActivate: act});
+const EDITOR = [
+    {label: '_File', mnemonic: true, children: [
+        item('_New'), item('New _Window'), item('New _Tab'), item('_Open…'),
+        {label: 'Open _Recent', mnemonic: true, children: [item('notes.txt'), item('todo.md')]},
+        item('_Save'), item('Save _As…'), item('Save A_ll'), item('_Revert'), item('_Print…'), item('Export _Initials'),
+        item('_Close Tab'), item('Close _Window'), item('_Quit'),
+    ]},
+    {label: '_Edit', mnemonic: true, children: [
+        item('_Undo'), item('_Redo'), item('Cu_t'), item('_Copy'), item('_Paste'), item('_Delete'),
+        item('Select _All'), item('_Duplicate Line'), item('_Join Lines'), item('Toggle _Comment'),
+        item('Sort _Lines'), item('Convert to _Uppercase'), item('Convert to _Lowercase'),
+        {label: 'Line _Endings', mnemonic: true, children: [item('_Unix (LF)'), item('_Windows (CRLF)')]},
+        item('_Preferences'),
+    ]},
+    {label: '_View', mnemonic: true, children: [
+        item('_Statusbar'), item('_Line Numbers'), item('_Highlight Current Line'), item('Show _Right Margin'),
+        item('_Wrap Text'), item('_Fullscreen'), item('Zoom _In'), item('Zoom _Out'), item('_Reset Zoom'),
+        {label: '_Tab Width', mnemonic: true, children: [item('_Two Spaces'), item('_Four Spaces'), item('_Eight Spaces')]},
+        {label: 'Highlight _Mode', mnemonic: true, children: [
+            item('_Automatic'), item('_Plain Text'), item('P_ython'), item('_Markdown'), item('_JavaScript'),
+        ]},
+    ]},
+    {label: '_Search', mnemonic: true, children: [
+        item('_Find…'), item('Find _Next'), item('Find _Previous'), item('_Replace…'),
+        item('_Clear Highlight'), item('Go to _Line…'),
+    ]},
+    {label: '_Tools', mnemonic: true, children: [
+        item('_Check Spelling'), item('Set _Language…'), item('_Insert Date and Time'), item('_Document Statistics'),
+    ]},
+    {label: '_Help', mnemonic: true, children: [
+        item('_Help'), item('_Keyboard Shortcuts'), item('_About Text Editor'),
+    ]},
+];
+
+const before = (results, a, b) => {
+    const order = labels(results);
+    assert.ok(order.includes(a) && order.includes(b), `${a} and ${b} both listed in ${order}`);
+    assert.ok(order.indexOf(a) < order.indexOf(b), `${a} before ${b} in ${order}`);
+};
+
+test('a synonym outranks a scattered subsequence in a text editor menu', () => {
+    const entries = buildIndex(EDITOR);
+    assert.ok(entries.length >= 60, `editor fixture has ${entries.length} items`);
+    const results = search(entries, 'exit');
+    before(results, 'Quit', 'About Text Editor');
+    before(results, 'Quit', 'Export Initials');
+});
+
+for (const query of ['ullscren', 'fulscreen']) {
+    test(`fullscreen ranks first and highlights the full word for ${query}`, () => {
+        const [result] = search(buildIndex(EDITOR), query);
+        assert.equal(result?.label, 'Fullscreen');
+        assert.deepEqual(result.ranges, [[0, 'Fullscreen'.length]]);
+    });
+}
+
+test('word hits in labels and paths outrank scattered subsequences', () => {
+    const entries = buildIndex(EDITOR);
+    const tab = search(entries, 'tab');
+    assert.deepEqual(labels(tab).slice(0, 2), ['New Tab', 'Close Tab']);
+    for (const label of ['Two Spaces', 'Four Spaces', 'Eight Spaces'])
+        before(tab, label, 'Statusbar');
+    const line = search(entries, 'line');
+    assert.deepEqual(labels(line).slice(0, 2), ['Line Numbers', 'Go to Line…']);
+    for (const label of ['Go to Line…', 'Line Numbers', 'Duplicate Line', 'Unix (LF)'])
+        before(line, label, 'Plain Text');
+    assert.deepEqual(labels(line).slice(-1), ['Plain Text']);
+});
+
+test('weak hits stay visible and prefixes still lead in a text editor menu', () => {
+    const entries = buildIndex(EDITOR);
+    assert.ok(labels(search(entries, 'ttc')).includes('Automatic'));
+    assert.deepEqual(labels(search(entries, 'sa')).slice(0, 3), ['Save', 'Save As…', 'Save All']);
 });
 
 test('5000 entries and a three-token query rank quickly', () => {

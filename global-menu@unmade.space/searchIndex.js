@@ -13,6 +13,10 @@ const TYPO = 200;
 const SYNONYM = 100;
 const USAGE_BONUS = 150;
 const USAGE_LIMIT = 200;
+const STRONG = 2;
+const SYNONYM_TIER = 1;
+const WEAK = 0;
+const LARGE_GAP = 2;
 
 const SYNONYM_GROUPS = [
 	['preferences', 'settings', 'options'],
@@ -185,21 +189,26 @@ function matchSubsequence(token, text, offset) {
 	const positions = [];
 	let score = SUBSEQUENCE;
 	let previous = -1;
+	let weak = !(start === 0 || text[start - 1] === ' ') ||
+		text.slice(start, end).split(' ').length > 2;
 	t = 0;
 	for (let i = start; i <= end && t < token.length; i++) {
 		if (text[i] !== token[t])
 			continue;
-		if (i === 0 || text[i - 1] === ' ')
+		const wordStart = i === 0 || text[i - 1] === ' ';
+		if (wordStart)
 			score += 10;
 		else if (previous === i - 1)
 			score += 6;
 		if (previous >= 0 && i - previous > 1)
 			score -= 2 + Math.min(i - previous - 2, 6);
+		if (previous >= 0 && i - previous - 1 > LARGE_GAP)
+			weak = true;
 		positions.push(i + offset);
 		previous = i;
 		t++;
 	}
-	return {score: Math.max(TYPO + 1, Math.min(SUBSTRING - 1, score)), positions};
+	return {score: Math.max(TYPO + 1, Math.min(SUBSTRING - 1, score)), positions, weak};
 }
 
 function oneEdit(a, b) {
@@ -307,20 +316,22 @@ function matchField(token, target, typoCache) {
 	} else {
 		best = matchLoose(token, target);
 	}
-	return best ?? (typoCache ? matchTypo(target.words, typoCache) : null);
+	if (best && best.weak === undefined)
+		return best;
+	return (typoCache ? matchTypo(target.words, typoCache) : null) ?? best;
 }
 
 function matchToken(token, entry, {pathCache, typoCache}) {
 	const label = matchField(token, entry.labelField, typoCache);
-	if (label)
+	if (label && !label.weak)
 		return label;
 	let path = pathCache.get(entry.pathField);
 	if (path === undefined) {
 		const hit = matchField(token, entry.pathField, null);
-		path = hit ? {score: hit.score / 2} : null;
+		path = hit ? {score: hit.score / 2, weak: hit.weak} : null;
 		pathCache.set(entry.pathField, path);
 	}
-	return path;
+	return label && (!path || path.weak) ? label : path;
 }
 
 function matchSynonym(alts, target) {
@@ -368,35 +379,39 @@ function evaluate(entry, query, caches) {
 	let score = 0;
 	let tokens = 0;
 	let inLabel = 0;
-	let synonym = false;
+	let tier = STRONG;
 	const positions = [];
 	for (const unit of query.units) {
 		let unitScore = 0;
 		let unitLabel = 0;
+		let unitWeak = false;
 		const unitPositions = [];
 		const direct = unit.tokens.every(token => {
 			const hit = matchToken(token, entry, caches.get(token));
 			if (!hit)
 				return false;
 			unitScore += hit.score;
+			unitWeak ||= Boolean(hit.weak);
 			if (hit.positions) {
 				unitLabel++;
 				unitPositions.push(...hit.positions);
 			}
 			return true;
 		});
-		if (direct) {
+		const alt = (!direct || unitWeak) && unit.alts.length > 0 ? matchSynonym(unit.alts, entry.labelField) : null;
+		if (alt) {
+			score += SYNONYM;
+			tier = Math.min(tier, SYNONYM_TIER);
+			inLabel += unit.tokens.length;
+			positions.push(...alt);
+		} else if (direct) {
 			score += unitScore;
 			inLabel += unitLabel;
 			positions.push(...unitPositions);
+			if (unitWeak)
+				tier = WEAK;
 		} else {
-			const alt = unit.alts.length > 0 ? matchSynonym(unit.alts, entry.labelField) : null;
-			if (!alt)
-				return null;
-			score += SYNONYM;
-			synonym = true;
-			inLabel += unit.tokens.length;
-			positions.push(...alt);
+			return null;
 		}
 		tokens += unit.tokens.length;
 	}
@@ -404,7 +419,7 @@ function evaluate(entry, query, caches) {
 		entry,
 		score,
 		positions,
-		synonym,
+		tier,
 		exact: entry.labelField.text === query.text,
 		labelClass: (inLabel > 0 ? 1 : 0) + (inLabel === tokens ? 1 : 0),
 	};
@@ -428,7 +443,7 @@ function toRanges(target, positions) {
 
 const compareHits = (a, b) =>
 	(b.exact - a.exact) ||
-	(a.synonym - b.synonym) ||
+	(b.tier - a.tier) ||
 	(b.labelClass - a.labelClass) ||
 	(b.score - a.score) ||
 	(a.entry.label.length - b.entry.label.length) ||
