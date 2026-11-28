@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: global-menu\n"
 "Report-Msgid-Bugs-To: https://github.com/Unmade760/orbit-global-menu/issues\n"
-"POT-Creation-Date: 2026-11-27 08:59+0530\n"
+"POT-Creation-Date: 2026-11-28 18:12+0530\n"
 "PO-Revision-Date: 2026-11-05 01:33+0500\n"
 "Last-Translator: Mikhail Trusov\n"
 "Language-Team: Russian\n"
@@ -52,7 +52,7 @@ msgid "All items in the Trash will be permanently deleted."
 msgstr "Все элементы в корзине будут удалены без возможности восстановления."
 
 #: global-menu@unmade.space/fallbackMenu.js:142
-#: global-menu@unmade.space/prefsPages/editorPage.js:235
+#: global-menu@unmade.space/prefsPages/editorPage.js:238
 msgid "Cancel"
 msgstr "Отмена"
 
@@ -60,194 +60,208 @@ msgstr "Отмена"
 msgid "Empty Trash"
 msgstr "Очистить корзину"
 
-#: global-menu@unmade.space/fallbackMenu.js:274
+#: global-menu@unmade.space/fallbackMenu.js:282
 msgid "No Window"
 msgstr "Нет окна"
 
-#: global-menu@unmade.space/fallbackMenu.js:281
+#: global-menu@unmade.space/fallbackMenu.js:289
 msgid "Snap Window Left"
 msgstr "Прикрепить окно слева"
 
-#: global-menu@unmade.space/fallbackMenu.js:282
+#: global-menu@unmade.space/fallbackMenu.js:290
 msgid "Snap Window Right"
 msgstr "Прикрепить окно справа"
 
-#: global-menu@unmade.space/fallbackMenu.js:284
+#: global-menu@unmade.space/fallbackMenu.js:292
 msgid "Switch Between Applications"
 msgstr "Переключение между приложениями"
 
-#: global-menu@unmade.space/fallbackMenu.js:285
+#: global-menu@unmade.space/fallbackMenu.js:293
 msgid "Cycle Through Windows"
 msgstr "Переключение между окнами"
 
-#: global-menu@unmade.space/fallbackMenu.js:286
+#: global-menu@unmade.space/fallbackMenu.js:294
 msgid "Window Menu"
 msgstr "Меню окна"
 
-#: global-menu@unmade.space/fallbackMenu.js:308
+#: global-menu@unmade.space/fallbackMenu.js:320
 msgid "File"
 msgstr "Файл"
 
-#: global-menu@unmade.space/fallbackMenu.js:310
+#: global-menu@unmade.space/fallbackMenu.js:322
 msgid "New Folder on Desktop"
 msgstr "Создать папку на рабочем столе"
 
-#: global-menu@unmade.space/fallbackMenu.js:311
+#: global-menu@unmade.space/fallbackMenu.js:323
 msgid "New Tab"
 msgstr "Новая вкладка"
 
-#: global-menu@unmade.space/fallbackMenu.js:312
+#: global-menu@unmade.space/fallbackMenu.js:324
 msgid "Open"
 msgstr "Открыть"
 
-#: global-menu@unmade.space/fallbackMenu.js:314
+#: global-menu@unmade.space/fallbackMenu.js:326
 msgid "Properties"
 msgstr "Свойства"
 
-#: global-menu@unmade.space/fallbackMenu.js:316
+#: global-menu@unmade.space/fallbackMenu.js:328
 msgid "Show Desktop"
 msgstr "Показать рабочий стол"
 
-#: global-menu@unmade.space/fallbackMenu.js:318
+#: global-menu@unmade.space/fallbackMenu.js:330
 msgid "Close Window"
 msgstr "Закрыть окно"
 
-#: global-menu@unmade.space/fallbackMenu.js:322
+#: global-menu@unmade.space/fallbackMenu.js:334
 msgid "Edit"
 msgstr "Правка"
 
-#: global-menu@unmade.space/fallbackMenu.js:324
+#: global-menu@unmade.space/fallbackMenu.js:336
 msgid "Undo"
 msgstr "Отменить"
 
-#: global-menu@unmade.space/fallbackMenu.js:325
+#: global-menu@unmade.space/fallbackMenu.js:337
 msgid "Redo"
 msgstr "Повторить"
 
-#: global-menu@unmade.space/fallbackMenu.js:327
+#: global-menu@unmade.space/fallbackMenu.js:339
 msgid "Cut"
 msgstr "Вырезать"
 
-#: global-menu@unmade.space/fallbackMenu.js:328
+#: global-menu@unmade.space/fallbackMenu.js:340
 msgid "Copy"
 msgstr "Копировать"
 
-#: global-menu@unmade.space/fallbackMenu.js:329
+#: global-menu@unmade.space/fallbackMenu.js:341
 msgid "Paste"
 msgstr "Вставить"
 
-#: global-menu@unmade.space/fallbackMenu.js:330
+#: global-menu@unmade.space/fallbackMenu.js:342
 msgid "Delete"
 msgstr "Удалить"
 
-#: global-menu@unmade.space/fallbackMenu.js:332
+#: global-menu@unmade.space/fallbackMenu.js:344
 msgid "Select All"
 msgstr "Выделить всё"
 
-#: global-menu@unmade.space/fallbackMenu.js:334
+#: global-menu@unmade.space/fallbackMenu.js:346
 msgid "Take Screenshot"
 msgstr "Сделать снимок экрана"
 
-#: global-menu@unmade.space/fallbackMenu.js:335
+#: global-menu@unmade.space/fallbackMenu.js:347
 msgid "Screenshot of Window"
 msgstr "Снимок окна"
 
-#: global-menu@unmade.space/fallbackMenu.js:336
+#: global-menu@unmade.space/fallbackMenu.js:348
 msgid "Screenshot of Area"
 msgstr "Снимок области экрана"
 
-#: global-menu@unmade.space/fallbackMenu.js:340
+#: global-menu@unmade.space/fallbackMenu.js:352
 msgid "Go"
 msgstr "Переход"
 
-#: global-menu@unmade.space/fallbackMenu.js:342
+#: global-menu@unmade.space/fallbackMenu.js:354
 msgid "Back"
 msgstr "Назад"
 
-#: global-menu@unmade.space/fallbackMenu.js:343
+#: global-menu@unmade.space/fallbackMenu.js:355
 msgid "Forward"
 msgstr "Вперёд"
 
-#: global-menu@unmade.space/fallbackMenu.js:345
+#: global-menu@unmade.space/fallbackMenu.js:357
 msgid "Next Workspace"
 msgstr "Следующая рабочая область"
 
-#: global-menu@unmade.space/fallbackMenu.js:346
+#: global-menu@unmade.space/fallbackMenu.js:358
 msgid "Previous Workspace"
 msgstr "Предыдущая рабочая область"
 
-#: global-menu@unmade.space/fallbackMenu.js:347
+#: global-menu@unmade.space/fallbackMenu.js:359
 msgid "First Workspace"
 msgstr "Первая рабочая область"
 
-#: global-menu@unmade.space/fallbackMenu.js:351
+#: global-menu@unmade.space/fallbackMenu.js:363
 msgid "Window"
 msgstr "Окно"
 
-#: global-menu@unmade.space/fallbackMenu.js:355
+#: global-menu@unmade.space/fallbackMenu.js:367
 msgid "System"
 msgstr "Система"
 
-#: global-menu@unmade.space/fallbackMenu.js:358
+#: global-menu@unmade.space/fallbackMenu.js:369
 msgid "Show Applications"
 msgstr "Показать приложения"
 
-#: global-menu@unmade.space/fallbackMenu.js:359
+#: global-menu@unmade.space/fallbackMenu.js:370
 msgid "Show Notifications"
 msgstr "Показать уведомления"
 
-#: global-menu@unmade.space/fallbackMenu.js:361
+#: global-menu@unmade.space/fallbackMenu.js:372
 msgid "Open Files"
 msgstr "Открыть файлы"
 
-#: global-menu@unmade.space/fallbackMenu.js:362
+#: global-menu@unmade.space/fallbackMenu.js:373
 msgid "Settings"
 msgstr "Параметры"
 
-#: global-menu@unmade.space/fallbackMenu.js:364
+#: global-menu@unmade.space/fallbackMenu.js:375
 msgid "Empty Trash…"
 msgstr "Очистить корзину…"
 
-#: global-menu@unmade.space/fallbackMenu.js:366
+#: global-menu@unmade.space/fallbackMenu.js:377
 msgid "Lock Screen"
 msgstr "Заблокировать экран"
 
-#: global-menu@unmade.space/fallbackMenu.js:367
+#: global-menu@unmade.space/fallbackMenu.js:378
 msgid "Suspend"
 msgstr "Режим ожидания"
 
-#: global-menu@unmade.space/fallbackMenu.js:368
+#: global-menu@unmade.space/fallbackMenu.js:379
 msgid "Hibernate"
 msgstr "Режим гибернации"
 
-#: global-menu@unmade.space/fallbackMenu.js:370
+#: global-menu@unmade.space/fallbackMenu.js:381
 msgid "Log Out"
 msgstr "Выйти из системы"
 
-#: global-menu@unmade.space/fallbackMenu.js:371
+#: global-menu@unmade.space/fallbackMenu.js:382
 msgid "Power Off / Restart"
 msgstr "Выключить / перезагрузить"
 
-#: global-menu@unmade.space/menuSearch.js:90
+#: global-menu@unmade.space/menuSearch.js:127
+#, fuzzy, javascript-format
+msgid "Search %s menus"
+msgstr "Меню сочетаний клавиш"
+
+#: global-menu@unmade.space/menuSearch.js:127
 #: global-menu@unmade.space/prefsPages/searchShortcutRow.js:16
 #, fuzzy
 msgid "Search the menus"
 msgstr "Меню сочетаний клавиш"
 
-#: global-menu@unmade.space/menuSearch.js:179
+#: global-menu@unmade.space/menuSearch.js:326
+msgid "Loading menus…"
+msgstr ""
+
+#: global-menu@unmade.space/menuSearch.js:330
+msgid "No matching menu items"
+msgstr ""
+
+#: global-menu@unmade.space/menuSearch.js:332
 msgid "This app has no menus to search"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:181
-msgid "No menu item matches"
-msgstr ""
+#: global-menu@unmade.space/menuSearch.js:334
+#, fuzzy
+msgid "Type to search the menus"
+msgstr "Меню сочетаний клавиш"
 
 #: global-menu@unmade.space/prefs.js:17
 msgid "General"
 msgstr "Общие"
 
 #: global-menu@unmade.space/prefs.js:18
-#: global-menu@unmade.space/prefsPages/editorPage.js:103
+#: global-menu@unmade.space/prefsPages/editorPage.js:106
 msgid "Menus"
 msgstr "Меню"
 
@@ -547,7 +561,7 @@ msgstr "ID приложения (имя файла, нельзя изменит�
 msgid "Identifiers (comma-separated)"
 msgstr "Идентификаторы (через запятую)"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:99
+#: global-menu@unmade.space/prefsPages/editorPage.js:102
 msgid ""
 "This is a built-in mapping. Saving creates a user override in ~/.config/"
 "global-menu/shortcuts/apps. The built-in file itself is never modified."
@@ -556,7 +570,7 @@ msgstr ""
 "создана в ~/.config/global-menu/shortcuts/apps. Сам встроенный файл не "
 "изменяется."
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:104
+#: global-menu@unmade.space/prefsPages/editorPage.js:107
 msgid ""
 "Click the shortcut button on an item to set it, exactly like GNOME Settings' "
 "Keyboard Shortcuts panel."
@@ -564,66 +578,75 @@ msgstr ""
 "Нажмите кнопку сочетания клавиш у пункта, чтобы задать его, как на панели "
 "«Сочетания клавиш» в настройках GNOME."
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:117
+#: global-menu@unmade.space/prefsPages/editorPage.js:120
 msgid "(untitled menu)"
 msgstr "(меню без названия)"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:134
+#: global-menu@unmade.space/prefsPages/editorPage.js:137
 msgid "Add Item"
 msgstr "Добавить пункт"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:136
+#: global-menu@unmade.space/prefsPages/editorPage.js:139
 msgid "New Item"
 msgstr "Новый пункт"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:141
+#: global-menu@unmade.space/prefsPages/editorPage.js:144
 msgid "Add Separator"
 msgstr "Добавить разделитель"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:152
+#: global-menu@unmade.space/prefsPages/editorPage.js:155
 msgid "Add Menu…"
 msgstr "Добавить меню…"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:154
+#: global-menu@unmade.space/prefsPages/editorPage.js:157
 msgid "New Menu"
 msgstr "Новое меню"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:163
+#: global-menu@unmade.space/prefsPages/editorPage.js:166
 msgid "── Separator ──"
 msgstr "── Разделитель ──"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:173
+#: global-menu@unmade.space/prefsPages/editorPage.js:176
 msgid "(complex item)"
 msgstr "(сложный пункт)"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:174
+#: global-menu@unmade.space/prefsPages/editorPage.js:177
 msgid "Submenu or advanced item. Not editable here, kept as it is on save."
 msgstr ""
 "Подменю или расширенный пункт. Здесь его нельзя изменить; при сохранении он "
 "останется без изменений."
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:183
+#: global-menu@unmade.space/prefsPages/editorPage.js:186
 msgid "Label"
 msgstr "Название"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:192
+#: global-menu@unmade.space/prefsPages/editorPage.js:195
 #: global-menu@unmade.space/prefsPages/searchShortcutRow.js:12
 msgid "Disabled"
 msgstr "Отключено"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:200
+#: global-menu@unmade.space/prefsPages/editorPage.js:203
 msgid "(unnamed item)"
 msgstr "(пункт без названия)"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:232
+#: global-menu@unmade.space/prefsPages/editorPage.js:235
 msgid "Rename Menu"
 msgstr "Переименовать меню"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:236
+#: global-menu@unmade.space/prefsPages/editorPage.js:239
 msgid "Rename"
 msgstr "Переименовать"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:276
+#: global-menu@unmade.space/prefsPages/editorPage.js:266
+msgid "invalid mapping"
+msgstr ""
+
+#: global-menu@unmade.space/prefsPages/editorPage.js:267
+#, fuzzy, javascript-format
+msgid "Could not save: %s"
+msgstr "Не удалось удалить: %s"
+
+#: global-menu@unmade.space/prefsPages/editorPage.js:286
 #, javascript-format
 msgid "Saved, but %d item had a problem: %s"
 msgid_plural "Saved, but %d items had problems: %s"
@@ -631,11 +654,11 @@ msgstr[0] "Сохранено, но у %d пункта возникла проб
 msgstr[1] "Сохранено, но у %d пунктов возникли проблемы: %s"
 msgstr[2] "Сохранено, но у %d пунктов возникли проблемы: %s"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:279
+#: global-menu@unmade.space/prefsPages/editorPage.js:289
 msgid "Saved"
 msgstr "Сохранено"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:288
+#: global-menu@unmade.space/prefsPages/editorPage.js:298
 #, javascript-format
 msgid "Could not delete: %s"
 msgstr "Не удалось удалить: %s"
@@ -667,6 +690,10 @@ msgstr "Нажмите Esc для отмены или Backspace, чтобы от
 #, javascript-format
 msgid "\"%s\" is not supported, try another"
 msgstr "Сочетание «%s» не поддерживается, попробуйте другое"
+
+#: global-menu@unmade.space/shortcutStore.js:97
+msgid "No usable identifiers"
+msgstr ""
 
 #: global-menu@unmade.space/windowActions.js:16
 msgid "Minimize"

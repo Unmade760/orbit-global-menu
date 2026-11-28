@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: global-menu\n"
 "Report-Msgid-Bugs-To: https://github.com/Unmade760/orbit-global-menu/issues\n"
-"POT-Creation-Date: 2026-11-27 08:59+0530\n"
+"POT-Creation-Date: 2026-11-28 18:12+0530\n"
 "PO-Revision-Date: 2026-10-08 21:50+0530\n"
 "Last-Translator: Unmade\n"
 "Language-Team: Chinese (China)\n"
@@ -52,7 +52,7 @@ msgid "All items in the Trash will be permanently deleted."
 msgstr "回收站中的所有项目都将被永久删除。"
 
 #: global-menu@unmade.space/fallbackMenu.js:142
-#: global-menu@unmade.space/prefsPages/editorPage.js:235
+#: global-menu@unmade.space/prefsPages/editorPage.js:238
 msgid "Cancel"
 msgstr "取消"
 
@@ -60,194 +60,208 @@ msgstr "取消"
 msgid "Empty Trash"
 msgstr "清空回收站"
 
-#: global-menu@unmade.space/fallbackMenu.js:274
+#: global-menu@unmade.space/fallbackMenu.js:282
 msgid "No Window"
 msgstr "无窗口"
 
-#: global-menu@unmade.space/fallbackMenu.js:281
+#: global-menu@unmade.space/fallbackMenu.js:289
 msgid "Snap Window Left"
 msgstr "窗口贴靠左侧"
 
-#: global-menu@unmade.space/fallbackMenu.js:282
+#: global-menu@unmade.space/fallbackMenu.js:290
 msgid "Snap Window Right"
 msgstr "窗口贴靠右侧"
 
-#: global-menu@unmade.space/fallbackMenu.js:284
+#: global-menu@unmade.space/fallbackMenu.js:292
 msgid "Switch Between Applications"
 msgstr "在应用间切换"
 
-#: global-menu@unmade.space/fallbackMenu.js:285
+#: global-menu@unmade.space/fallbackMenu.js:293
 msgid "Cycle Through Windows"
 msgstr "依次切换窗口"
 
-#: global-menu@unmade.space/fallbackMenu.js:286
+#: global-menu@unmade.space/fallbackMenu.js:294
 msgid "Window Menu"
 msgstr "窗口菜单"
 
-#: global-menu@unmade.space/fallbackMenu.js:308
+#: global-menu@unmade.space/fallbackMenu.js:320
 msgid "File"
 msgstr "文件"
 
-#: global-menu@unmade.space/fallbackMenu.js:310
+#: global-menu@unmade.space/fallbackMenu.js:322
 msgid "New Folder on Desktop"
 msgstr "在桌面新建文件夹"
 
-#: global-menu@unmade.space/fallbackMenu.js:311
+#: global-menu@unmade.space/fallbackMenu.js:323
 msgid "New Tab"
 msgstr "新建标签页"
 
-#: global-menu@unmade.space/fallbackMenu.js:312
+#: global-menu@unmade.space/fallbackMenu.js:324
 msgid "Open"
 msgstr "打开"
 
-#: global-menu@unmade.space/fallbackMenu.js:314
+#: global-menu@unmade.space/fallbackMenu.js:326
 msgid "Properties"
 msgstr "属性"
 
-#: global-menu@unmade.space/fallbackMenu.js:316
+#: global-menu@unmade.space/fallbackMenu.js:328
 msgid "Show Desktop"
 msgstr "显示桌面"
 
-#: global-menu@unmade.space/fallbackMenu.js:318
+#: global-menu@unmade.space/fallbackMenu.js:330
 msgid "Close Window"
 msgstr "关闭窗口"
 
-#: global-menu@unmade.space/fallbackMenu.js:322
+#: global-menu@unmade.space/fallbackMenu.js:334
 msgid "Edit"
 msgstr "编辑"
 
-#: global-menu@unmade.space/fallbackMenu.js:324
+#: global-menu@unmade.space/fallbackMenu.js:336
 msgid "Undo"
 msgstr "撤销"
 
-#: global-menu@unmade.space/fallbackMenu.js:325
+#: global-menu@unmade.space/fallbackMenu.js:337
 msgid "Redo"
 msgstr "重做"
 
-#: global-menu@unmade.space/fallbackMenu.js:327
+#: global-menu@unmade.space/fallbackMenu.js:339
 msgid "Cut"
 msgstr "剪切"
 
-#: global-menu@unmade.space/fallbackMenu.js:328
+#: global-menu@unmade.space/fallbackMenu.js:340
 msgid "Copy"
 msgstr "复制"
 
-#: global-menu@unmade.space/fallbackMenu.js:329
+#: global-menu@unmade.space/fallbackMenu.js:341
 msgid "Paste"
 msgstr "粘贴"
 
-#: global-menu@unmade.space/fallbackMenu.js:330
+#: global-menu@unmade.space/fallbackMenu.js:342
 msgid "Delete"
 msgstr "删除"
 
-#: global-menu@unmade.space/fallbackMenu.js:332
+#: global-menu@unmade.space/fallbackMenu.js:344
 msgid "Select All"
 msgstr "全选"
 
-#: global-menu@unmade.space/fallbackMenu.js:334
+#: global-menu@unmade.space/fallbackMenu.js:346
 msgid "Take Screenshot"
 msgstr "截图"
 
-#: global-menu@unmade.space/fallbackMenu.js:335
+#: global-menu@unmade.space/fallbackMenu.js:347
 msgid "Screenshot of Window"
 msgstr "窗口截图"
 
-#: global-menu@unmade.space/fallbackMenu.js:336
+#: global-menu@unmade.space/fallbackMenu.js:348
 msgid "Screenshot of Area"
 msgstr "区域截图"
 
-#: global-menu@unmade.space/fallbackMenu.js:340
+#: global-menu@unmade.space/fallbackMenu.js:352
 msgid "Go"
 msgstr "前往"
 
-#: global-menu@unmade.space/fallbackMenu.js:342
+#: global-menu@unmade.space/fallbackMenu.js:354
 msgid "Back"
 msgstr "后退"
 
-#: global-menu@unmade.space/fallbackMenu.js:343
+#: global-menu@unmade.space/fallbackMenu.js:355
 msgid "Forward"
 msgstr "前进"
 
-#: global-menu@unmade.space/fallbackMenu.js:345
+#: global-menu@unmade.space/fallbackMenu.js:357
 msgid "Next Workspace"
 msgstr "下一个工作区"
 
-#: global-menu@unmade.space/fallbackMenu.js:346
+#: global-menu@unmade.space/fallbackMenu.js:358
 msgid "Previous Workspace"
 msgstr "上一个工作区"
 
-#: global-menu@unmade.space/fallbackMenu.js:347
+#: global-menu@unmade.space/fallbackMenu.js:359
 msgid "First Workspace"
 msgstr "第一个工作区"
 
-#: global-menu@unmade.space/fallbackMenu.js:351
+#: global-menu@unmade.space/fallbackMenu.js:363
 msgid "Window"
 msgstr "窗口"
 
-#: global-menu@unmade.space/fallbackMenu.js:355
+#: global-menu@unmade.space/fallbackMenu.js:367
 msgid "System"
 msgstr "系统"
 
-#: global-menu@unmade.space/fallbackMenu.js:358
+#: global-menu@unmade.space/fallbackMenu.js:369
 msgid "Show Applications"
 msgstr "显示应用程序"
 
-#: global-menu@unmade.space/fallbackMenu.js:359
+#: global-menu@unmade.space/fallbackMenu.js:370
 msgid "Show Notifications"
 msgstr "显示通知"
 
-#: global-menu@unmade.space/fallbackMenu.js:361
+#: global-menu@unmade.space/fallbackMenu.js:372
 msgid "Open Files"
 msgstr "打开文件管理器"
 
-#: global-menu@unmade.space/fallbackMenu.js:362
+#: global-menu@unmade.space/fallbackMenu.js:373
 msgid "Settings"
 msgstr "设置"
 
-#: global-menu@unmade.space/fallbackMenu.js:364
+#: global-menu@unmade.space/fallbackMenu.js:375
 msgid "Empty Trash…"
 msgstr "清空回收站…"
 
-#: global-menu@unmade.space/fallbackMenu.js:366
+#: global-menu@unmade.space/fallbackMenu.js:377
 msgid "Lock Screen"
 msgstr "锁屏"
 
-#: global-menu@unmade.space/fallbackMenu.js:367
+#: global-menu@unmade.space/fallbackMenu.js:378
 msgid "Suspend"
 msgstr "挂起"
 
-#: global-menu@unmade.space/fallbackMenu.js:368
+#: global-menu@unmade.space/fallbackMenu.js:379
 msgid "Hibernate"
 msgstr "休眠"
 
-#: global-menu@unmade.space/fallbackMenu.js:370
+#: global-menu@unmade.space/fallbackMenu.js:381
 msgid "Log Out"
 msgstr "注销"
 
-#: global-menu@unmade.space/fallbackMenu.js:371
+#: global-menu@unmade.space/fallbackMenu.js:382
 msgid "Power Off / Restart"
 msgstr "关机 / 重启"
 
-#: global-menu@unmade.space/menuSearch.js:90
+#: global-menu@unmade.space/menuSearch.js:127
+#, fuzzy, javascript-format
+msgid "Search %s menus"
+msgstr "快捷键菜单"
+
+#: global-menu@unmade.space/menuSearch.js:127
 #: global-menu@unmade.space/prefsPages/searchShortcutRow.js:16
 #, fuzzy
 msgid "Search the menus"
 msgstr "快捷键菜单"
 
-#: global-menu@unmade.space/menuSearch.js:179
+#: global-menu@unmade.space/menuSearch.js:326
+msgid "Loading menus…"
+msgstr ""
+
+#: global-menu@unmade.space/menuSearch.js:330
+msgid "No matching menu items"
+msgstr ""
+
+#: global-menu@unmade.space/menuSearch.js:332
 msgid "This app has no menus to search"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:181
-msgid "No menu item matches"
-msgstr ""
+#: global-menu@unmade.space/menuSearch.js:334
+#, fuzzy
+msgid "Type to search the menus"
+msgstr "快捷键菜单"
 
 #: global-menu@unmade.space/prefs.js:17
 msgid "General"
 msgstr "常规"
 
 #: global-menu@unmade.space/prefs.js:18
-#: global-menu@unmade.space/prefsPages/editorPage.js:103
+#: global-menu@unmade.space/prefsPages/editorPage.js:106
 msgid "Menus"
 msgstr "菜单"
 
@@ -538,7 +552,7 @@ msgstr "应用 ID（文件名，不可更改）"
 msgid "Identifiers (comma-separated)"
 msgstr "标识符（以逗号分隔）"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:99
+#: global-menu@unmade.space/prefsPages/editorPage.js:102
 msgid ""
 "This is a built-in mapping. Saving creates a user override in ~/.config/"
 "global-menu/shortcuts/apps. The built-in file itself is never modified."
@@ -546,7 +560,7 @@ msgstr ""
 "这是内置映射。保存后会在 ~/.config/global-menu/shortcuts/apps 中创建用户覆盖"
 "文件，内置文件本身永远不会被修改。"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:104
+#: global-menu@unmade.space/prefsPages/editorPage.js:107
 msgid ""
 "Click the shortcut button on an item to set it, exactly like GNOME Settings' "
 "Keyboard Shortcuts panel."
@@ -554,74 +568,83 @@ msgstr ""
 "点击菜单项上的快捷键按钮即可设置，操作方式与 GNOME 设置中的“键盘快捷键”面板相"
 "同。"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:117
+#: global-menu@unmade.space/prefsPages/editorPage.js:120
 msgid "(untitled menu)"
 msgstr "（未命名菜单）"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:134
+#: global-menu@unmade.space/prefsPages/editorPage.js:137
 msgid "Add Item"
 msgstr "添加菜单项"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:136
+#: global-menu@unmade.space/prefsPages/editorPage.js:139
 msgid "New Item"
 msgstr "新菜单项"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:141
+#: global-menu@unmade.space/prefsPages/editorPage.js:144
 msgid "Add Separator"
 msgstr "添加分隔线"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:152
+#: global-menu@unmade.space/prefsPages/editorPage.js:155
 msgid "Add Menu…"
 msgstr "添加菜单…"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:154
+#: global-menu@unmade.space/prefsPages/editorPage.js:157
 msgid "New Menu"
 msgstr "新菜单"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:163
+#: global-menu@unmade.space/prefsPages/editorPage.js:166
 msgid "── Separator ──"
 msgstr "── 分隔线 ──"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:173
+#: global-menu@unmade.space/prefsPages/editorPage.js:176
 msgid "(complex item)"
 msgstr "（复杂菜单项）"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:174
+#: global-menu@unmade.space/prefsPages/editorPage.js:177
 msgid "Submenu or advanced item. Not editable here, kept as it is on save."
 msgstr "子菜单或高级菜单项。此处无法编辑，保存时保持原样。"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:183
+#: global-menu@unmade.space/prefsPages/editorPage.js:186
 msgid "Label"
 msgstr "标签"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:192
+#: global-menu@unmade.space/prefsPages/editorPage.js:195
 #: global-menu@unmade.space/prefsPages/searchShortcutRow.js:12
 msgid "Disabled"
 msgstr "已禁用"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:200
+#: global-menu@unmade.space/prefsPages/editorPage.js:203
 msgid "(unnamed item)"
 msgstr "（未命名菜单项）"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:232
+#: global-menu@unmade.space/prefsPages/editorPage.js:235
 msgid "Rename Menu"
 msgstr "重命名菜单"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:236
+#: global-menu@unmade.space/prefsPages/editorPage.js:239
 msgid "Rename"
 msgstr "重命名"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:276
+#: global-menu@unmade.space/prefsPages/editorPage.js:266
+msgid "invalid mapping"
+msgstr ""
+
+#: global-menu@unmade.space/prefsPages/editorPage.js:267
+#, fuzzy, javascript-format
+msgid "Could not save: %s"
+msgstr "无法删除：%s"
+
+#: global-menu@unmade.space/prefsPages/editorPage.js:286
 #, javascript-format
 msgid "Saved, but %d item had a problem: %s"
 msgid_plural "Saved, but %d items had problems: %s"
 msgstr[0] "已保存，但有 %d 个菜单项存在问题：%s"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:279
+#: global-menu@unmade.space/prefsPages/editorPage.js:289
 msgid "Saved"
 msgstr "已保存"
 
-#: global-menu@unmade.space/prefsPages/editorPage.js:288
+#: global-menu@unmade.space/prefsPages/editorPage.js:298
 #, javascript-format
 msgid "Could not delete: %s"
 msgstr "无法删除：%s"
@@ -653,6 +676,10 @@ msgstr "按 Esc 取消，或按退格键禁用此键盘快捷键"
 #, javascript-format
 msgid "\"%s\" is not supported, try another"
 msgstr "不支持“%s”，请尝试其他组合"
+
+#: global-menu@unmade.space/shortcutStore.js:97
+msgid "No usable identifiers"
+msgstr ""
 
 #: global-menu@unmade.space/windowActions.js:16
 msgid "Minimize"
