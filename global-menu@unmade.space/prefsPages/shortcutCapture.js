@@ -64,16 +64,16 @@ export function captureShortcut({parentWindow, itemLabel, onCaptured}) {
 
 	const controller = new Gtk.EventControllerKey();
 	controller.connect('key-pressed', (_controller, keyval, _keycode, state) => {
-		if (keyval === Gdk.KEY_Escape) {
+		const mods = state & Gtk.accelerator_get_default_mod_mask();
+
+		if (!mods && keyval === Gdk.KEY_Escape) {
 			finish(undefined);
 			return true;
 		}
-		if (keyval === Gdk.KEY_BackSpace) {
+		if (!mods && keyval === Gdk.KEY_BackSpace) {
 			finish(null);
 			return true;
 		}
-
-		const mods = state & Gtk.accelerator_get_default_mod_mask();
 
 		if (MODIFIER_KEYVALS.has(keyval)) {
 			preview.set_label(Gtk.accelerator_get_label(0, mods) || _('Enter a new shortcut…'));

@@ -348,7 +348,7 @@ test('Shell-wide fallback chords still dispatch after another window takes focus
     const commands = [
         ['System', 'Show Applications', '<Super>A'],
         ['System', 'Show Notifications', '<Super>V'],
-        ['Edit', 'Take Screenshot', 'Print'],
+        ['Edit', 'Take Screenshot', '<Shift>Print'],
         ['Go', 'Next Workspace', '<Super>Page_Down'],
         ['Go', 'Previous Workspace', '<Super>Page_Up'],
         ['Go', 'First Workspace', '<Super>Home'],

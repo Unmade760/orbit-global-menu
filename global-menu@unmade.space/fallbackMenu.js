@@ -240,7 +240,7 @@ const WINDOW_SHORTCUTS = {
 };
 
 const SHELL_SHORTCUTS = {
-	'screenshot-full': 'Print',
+	'screenshot-full': '<Shift>Print',
 	'switch-applications': '<Super>Tab',
 	'cycle-windows': '<Alt>Escape',
 	'next-workspace': '<Super>Page_Down',
