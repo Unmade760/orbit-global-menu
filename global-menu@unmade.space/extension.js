@@ -29,6 +29,18 @@ const MAX_TRANSIENT_STEPS = 8;
 // x11 gives focus back a moment after the grab ends
 const FOCUS_SETTLE_MS = 200;
 
+// no public api reports the order of panel buttons
+function openFirstMenu() {
+	for (const child of Main.panel._leftBox.get_children()) {
+		const button = child.first_child;
+		if (!button?._globalMenuButton || !button.mapped || !button.reactive)
+			continue;
+		button.menu.toggle();
+		if (button.menu.isOpen)
+			return;
+	}
+}
+
 class MenuTreeCache {
 	constructor(size = 10) {
 		this._size = size;
@@ -96,17 +108,17 @@ class MenuBar {
 					this._cache.store(this._requestApp, items, owner);
 				this.setMenuTree(items);
 			},
+			// rows of an open popup belong to the old owner
 			onOwnerChanged: owner => {
 				this._native.invalidate();
+				this._native.closeAllMenus();
+				this._appName.closeAllMenus();
 				this._cache.clear();
-				if (owner) {
-					this.refresh();
-				} else {
+				if (!owner) {
 					this._searchTree = null;
 					this._invalidateSearch();
-					this._appName.closeAllMenus();
-					this.refresh();
 				}
+				this.refresh();
 			},
 		});
 		this._appName = new AppNameMenu(uuid, settings);
@@ -664,6 +676,8 @@ export default class GlobalMenuExtension extends Extension {
 			isLoading: () => this._menubar.searchLoading(),
 			requestMenus: () => this._menubar.requestSearchTree(),
 		});
+		Main.wm.addKeybinding('open-menu-key', this._settings,
+			Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, Shell.ActionMode.NORMAL, openFirstMenu);
 
 		this._watch('enable-fallback-menu', () => this._toggleFallback());
 		this._watch('shortcuts-revision', () => this._reloadStore());
@@ -677,6 +691,7 @@ export default class GlobalMenuExtension extends Extension {
 	disable() {
 		this._settings.disconnectObject(this);
 		Main.wm.removeKeybinding('search-menus-key');
+		Main.wm.removeKeybinding('open-menu-key');
 		this._search?.destroy();
 		this._search = null;
 		cancelPendingActions();

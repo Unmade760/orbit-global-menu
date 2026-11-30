@@ -192,6 +192,19 @@ arriving the list says so and fills in without losing what you typed. The
 popup uses your shell theme and gets Blur my Shell's popup blur when that is
 on.
 
+## Keyboard navigation
+
+Set a shortcut under **General → Menus → Open the menus** to reach the bar
+from the keyboard. **F10** works like Unity, but GNOME then takes F10 from
+every app, so terminal programs such as htop and mc lose it. The shortcut is
+off until you set one. It opens the first menu; Left and Right move between
+menus, Up and Down move inside one, Enter runs the item and Escape closes the
+menu and returns to the window.
+
+Both shortcuts need Ctrl, Alt or Super unless they are a function key:
+Preferences refuses a plain letter or Shift plus a letter, because GNOME would
+take that key from every app.
+
 ## Preferences
 
 General turns the shortcut menus or the generic fallback off. With fallback

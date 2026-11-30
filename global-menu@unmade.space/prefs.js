@@ -7,7 +7,7 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 import {ShortcutStore} from './shortcutStore.js';
 import {ApplicationsPage} from './prefsPages/applicationsPage.js';
 import {AppearancePage} from './prefsPages/appearancePage.js';
-import {createSearchShortcutRow} from './prefsPages/searchShortcutRow.js';
+import {createShortcutRow} from './prefsPages/searchShortcutRow.js';
 import {_} from './i18n.js';
 
 export default class GlobalMenuPreferences extends ExtensionPreferences {
@@ -36,7 +36,20 @@ export default class GlobalMenuPreferences extends ExtensionPreferences {
 		settings.bind('shortcut-menus-enabled', shortcutRow, 'active', Gio.SettingsBindFlags.DEFAULT);
 		group.add(shortcutRow);
 
-		group.add(createSearchShortcutRow({settings, window}));
+		group.add(createShortcutRow({
+			settings,
+			window,
+			key: 'search-menus-key',
+			title: _('Search the menus'),
+			subtitle: _('Find a command in the focused app\'s menus by typing its name'),
+		}));
+		group.add(createShortcutRow({
+			settings,
+			window,
+			key: 'open-menu-key',
+			title: _('Open the menus'),
+			subtitle: _('Open the first menu for the keyboard: arrow keys move, Return picks, Escape closes'),
+		}));
 
 		const devGroup = new Adw.PreferencesGroup({title: _('Development')});
 		page.add(devGroup);

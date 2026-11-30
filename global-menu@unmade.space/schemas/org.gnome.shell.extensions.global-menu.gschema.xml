@@ -17,6 +17,11 @@
 			<summary>Keyboard shortcut that opens a search over the focused app's menus</summary>
 			<description>An empty list turns the shortcut off.</description>
 		</key>
+		<key type="as" name="open-menu-key">
+			<default>[]</default>
+			<summary>Keyboard shortcut that opens the first menu of the bar for keyboard use</summary>
+			<description>An empty list turns the shortcut off. F10 works like Unity but takes F10 from terminal programs such as htop and mc.</description>
+		</key>
 		<key type="as" name="shortcut-disabled-apps">
 			<default>[]</default>
 			<summary>Shortcut-mapping app ids disabled individually</summary>
