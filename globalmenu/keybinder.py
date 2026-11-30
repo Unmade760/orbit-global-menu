@@ -4,7 +4,9 @@ import logging
 import time
 
 import dbus
-from gi.repository import GLib
+import gi
+gi.require_version('Gtk', '3.0')
+from gi.repository import GLib, Gtk
 
 from dbus.mainloop.glib import DBusGMainLoop
 
@@ -34,6 +36,8 @@ def run_keybinder(callback):
 	dbus_menu = DbusMenu()
 
 	if Keybinder is not None:
+		Gtk.init()
+		Keybinder.init()
 		if not Keybinder.bind(HUD_KEY, callback, dbus_menu):
 			logging.warning('Could not bind %s, the HUD will not open from the keyboard', HUD_KEY)
 	try:

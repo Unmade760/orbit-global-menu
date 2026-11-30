@@ -45,8 +45,3 @@ class FuzzyMatch(object):
 			return -1
 		else:
 			return 1
-
-		fuzzy = find_near_matches(query, self.value, max_l_dist=1)
-		score = sum(map(lambda m: m.dist, fuzzy))
-
-		return score

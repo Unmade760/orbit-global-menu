@@ -40,6 +40,10 @@ def hud_bind(monkeypatch):
 		result = True
 
 		@staticmethod
+		def init():
+			pass
+
+		@staticmethod
 		def bind(chord, callback, *args):
 			bound.append(chord)
 			return FakeKeybinder.result
@@ -53,6 +57,8 @@ def hud_bind(monkeypatch):
 	monkeypatch.setattr(keybinder, 'DbusMenu', lambda: None)
 	monkeypatch.setattr(dbus, 'SessionBus', lambda: SimpleNamespace(name_has_owner=lambda name: True))
 	monkeypatch.setattr(GLib, 'MainLoop', Loop)
+	if hasattr(keybinder, 'Gtk'):
+		monkeypatch.setattr(keybinder.Gtk, 'init', lambda: None)
 
 	def run(bind_result=True):
 		FakeKeybinder.result = bind_result
@@ -100,3 +106,36 @@ def test_the_reader_waits_for_the_service_before_reading_menus(hud_bind, monkeyp
 	hud_bind()
 	assert events[-1] == 'reader'
 	assert events[-2] == ('owner', 'space.unmade.GlobalMenu', True)
+
+
+def test_hud_bind_initializes_gtk_and_keybinder_before_binding(monkeypatch):
+	import dbus
+	from gi.repository import GLib
+	from globalmenu import keybinder
+
+	events = []
+
+	class FakeKeybinder:
+		@staticmethod
+		def init():
+			events.append('keybinder.init')
+
+		@staticmethod
+		def bind(chord, callback, *args):
+			events.append(('keybinder.bind', chord))
+			return True
+
+	class Loop:
+		def run(self):
+			pass
+
+	monkeypatch.setattr(keybinder, 'Keybinder', FakeKeybinder)
+	monkeypatch.setattr(keybinder, 'DBusGMainLoop', lambda **kw: None)
+	monkeypatch.setattr(keybinder, 'DbusMenu', lambda: None)
+	monkeypatch.setattr(dbus, 'SessionBus', lambda: SimpleNamespace(name_has_owner=lambda name: True))
+	monkeypatch.setattr(GLib, 'MainLoop', Loop)
+	if hasattr(keybinder, 'Gtk'):
+		monkeypatch.setattr(keybinder.Gtk, 'init', lambda: events.append('gtk.init'))
+
+	keybinder.run_keybinder(lambda *a: None)
+	assert events == ['gtk.init', 'keybinder.init', ('keybinder.bind', '<Ctrl><Super>space')]

@@ -13,7 +13,10 @@ import {test, run, assert} from './lib/testlib.js';
 import {EXT_DIR} from './lib/stubbed.js';
 
 const BUS_NAME = 'space.unmade.GlobalMenu';
-const REAL_PATH = GLib.getenv('PATH');
+const REAL_PATH = (GLib.getenv('PATH') ?? '')
+    .split(':')
+    .filter(dir => dir && !GLib.file_test(GLib.build_filenamev([dir, 'global-menu']), GLib.FileTest.EXISTS))
+    .join(':');
 
 // console.warn is read-only in gjs; the writer sees console.* and log()
 const lines = [];

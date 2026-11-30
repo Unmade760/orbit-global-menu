@@ -214,7 +214,6 @@ class CommandWindow(Gtk.ApplicationWindow):
 		self.seat.ungrab()
 
 	def emulate_focus_out_event(self):
-		tstamp = Gdk.CURRENT_TIME
 		self.seat.ungrab()
 
 		fevent = Gdk.Event(Gdk.EventType.FOCUS_CHANGE)
@@ -233,7 +232,6 @@ class CommandWindow(Gtk.ApplicationWindow):
 	def on_window_show(self, window):
 		window = self.get_window()
 		status = Gdk.GrabStatus.SUCCESS
-		tstamp = Gdk.CURRENT_TIME
 
 		self.grab_keyboard(window, status)
 
