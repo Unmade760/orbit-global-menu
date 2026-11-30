@@ -213,7 +213,7 @@ export class NativeMenu {
 			if (node.submenu || node.children)
 				spec.children = this._toSpecs(node.children ?? [], activate, {forSearch, parentEnabled: spec.enabled});
 			else if (node.key && (node.action === true || (!forSearch && node.action !== false)))
-				spec.onActivate = forSearch ? dispatched => activate(node.key, dispatched) : () => activate(node.key);
+				spec.onActivate = forSearch ? (dispatched, revision) => activate(node.key, dispatched, revision) : () => activate(node.key);
 			specs.push(spec);
 		}
 		return specs;

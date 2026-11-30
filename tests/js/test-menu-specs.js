@@ -36,14 +36,25 @@ export function addBarButton(id, button, position) {
 
 const stubs = {
     resources: {'resource:///org/gnome/shell/ui/popupMenu.js': POPUP_MENU_STUB},
-    locals: {'menuBarButton.js': MENU_BAR_BUTTON_STUB, 'panelBar.js': PANEL_BAR_STUB},
+    locals: {
+        'menuBarButton.js': MENU_BAR_BUTTON_STUB,
+        'panelBar.js': PANEL_BAR_STUB,
+        'keySynth.js': `
+export function sendShortcutAfterMenu(shortcut, allowed, dispatched) {
+    globalThis.gmTest.activations.push({shortcut, allowed, dispatched});
+}
+export function activateActionAfterMenu(action, target, shortcut, allowed, dispatched) {
+    globalThis.gmTest.activations.push({action, target, shortcut, allowed, dispatched});
+}
+`,
+    },
 };
 const {ShortcutMenu} = await importWithStubs('shortcutMenu.js', stubs);
 const {NativeMenu, hasBarMenus} = await importWithStubs('nativeMenu.js', stubs);
 const {buildIndex, search} = await importWithStubs('searchIndex.js');
 
 function reset() {
-    globalThis.gmTest = {buttons: [], added: []};
+    globalThis.gmTest = {buttons: [], added: [], activations: []};
     return globalThis.gmTest;
 }
 
@@ -211,14 +222,15 @@ test('NativeMenu search decodes exported mnemonics once and requires explicit ac
     const proxy = makeProxy();
     const called = [];
     const native = new NativeMenu(proxy, 'uuid');
-    const entries = buildIndex(native.searchMenus(tree, 'App__Name', key => called.push(key)));
+    const entries = buildIndex(native.searchMenus(tree, 'App__Name', (key, _dispatched, revision) => called.push([key, revision])));
     assert.deepEqual(entries.map(entry => [entry.path, entry.label]),
         [[['App__Name'], 'About'], [['File__Data'], 'Save_As']]);
     assert.deepEqual(search(entries, 'file_data').map(entry => entry.label), []);
     const [save] = search(entries, 'file__data save_as');
     assert.equal(save.accel, '<Ctrl>s');
     save.onActivate();
-    assert.deepEqual(called, ['save-key']);
+    save.onActivate(undefined, 7);
+    assert.deepEqual(called, [['save-key', undefined], ['save-key', 7]]);
     assert.deepEqual(proxy.calls, []);
     tree[2].enabled = false;
     assert.deepEqual(buildIndex(native.searchMenus(tree, 'App__Name', () => {})).map(entry => entry.label),
@@ -231,6 +243,25 @@ test('ShortcutMenu search keeps literal labels in the mapping', () => {
     const entries = buildIndex(menu.searchMenus(mapping, () => true));
     assert.deepEqual(search(entries, 'file__tools open_recent').map(entry => entry.label), ['Open_Recent']);
     assert.deepEqual(search(entries, 'file_tools').map(entry => entry.label), []);
+});
+
+test('ShortcutMenu search keeps the chosen revision through delayed shortcut and action dispatch', () => {
+    const rec = reset();
+    const menu = new ShortcutMenu('uuid');
+    let revision = 7;
+    let live = true;
+    const [save, blur] = buildIndex(menu.searchMenus(MAPPING, (chosen = revision) => chosen === 7 && live));
+    revision++;
+    save.onActivate();
+    assert.deepEqual(rec.activations, []);
+    const dispatched = () => {};
+    save.onActivate(dispatched, 7);
+    blur.onActivate(dispatched, 7);
+    assert.deepEqual(rec.activations.map(activation => [activation.action, activation.shortcut, activation.dispatched]),
+        [[undefined, '<Ctrl>S', dispatched], ['filters-blur', '<Ctrl>B', dispatched]]);
+    assert.ok(rec.activations.every(activation => activation.allowed()));
+    live = false;
+    assert.ok(rec.activations.every(activation => !activation.allowed()));
 });
 
 test('ShortcutMenu search distinguishes actions with the same label and shortcut', () => {

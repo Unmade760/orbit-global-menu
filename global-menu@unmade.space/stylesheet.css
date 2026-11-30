@@ -42,3 +42,8 @@
 .global-menu-search-hint {
 	padding: 9px 12px;
 }
+
+/* st crossfades the theme selected and active look between rows */
+.global-menu-search .global-menu-search-result {
+	transition-duration: 120ms;
+}

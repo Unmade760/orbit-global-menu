@@ -3,18 +3,36 @@ import GLib from 'gi://GLib';
 import {test, run, assert} from './lib/testlib.js';
 import {EXT_DIR, importWithStubs} from './lib/stubbed.js';
 
+class Signals {
+    handlers = new Map();
+
+    connectObject(signal, handler, owner) { this.handlers.set(signal, {handler, owner}); }
+    disconnectObject(owner) {
+        for (const [signal, connection] of this.handlers) {
+            if (connection.owner === owner)
+                this.handlers.delete(signal);
+        }
+    }
+    emit(signal) { this.handlers.get(signal)?.handler(this); }
+}
+
 const state = globalThis.gmSearchPopup = {
-    monitor: {x: 100, y: 210, width: 480, height: 320},
+    monitor: {index: 0, x: 100, y: 210, width: 480, height: 320},
     stage: {is_grabbed: false},
     events: [],
     eases: [],
     seatState: 0,
     monitorOwners: new Set(),
     extensionHandlers: [],
+    themeContext: new Signals(),
 };
+Object.defineProperty(state.themeContext, 'scale_factor', {get: () => state.scale ?? 1});
 globalThis.global = {
     stage: state.stage,
-    display: {focus_window: {}, get_keybinding_action: (code, mods) => code === 65 && mods === 64 ? 42 : 0},
+    display: Object.assign(new Signals(), {
+        focus_window: {get_monitor: () => 0},
+        get_keybinding_action: (code, mods) => code === 65 && mods === 64 ? 42 : 0,
+    }),
     get_pointer: () => [0, 0, 0],
 };
 
@@ -39,7 +57,7 @@ export default {
     BindConstraint: class {}, BindCoordinate: {ALL: 0}, BinLayout: class {},
     ActorAlign: {CENTER: 1, START: 2}, Orientation: {VERTICAL: 1},
     GrabState: {ALL: 3}, EventType: {KEY_PRESS: 1}, EventFlags: {FLAG_REPEATED: 4},
-    AnimationMode: {EASE_OUT_QUAD: 5},
+    AnimationMode: {EASE_OUT_QUAD: 5, EASE_OUT_EXPO: 6, EASE_OUT_QUINT: 7},
     ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8, SHIFT_MASK: 1, MOD4_MASK: 64},
     OffscreenRedirect: {ALWAYS: 0, AUTOMATIC_FOR_OPACITY: 1},
     TextDirection: {RTL: 2},
@@ -49,6 +67,7 @@ export default {
 `,
         'resource:///gm-test/Shell.js': 'export default {ActionMode: {SYSTEM_MODAL: 1}};',
         'resource:///gm-test/St.js': `
+const state = globalThis.gmSearchPopup;
 class Widget {
     constructor(properties) {
         Object.assign(this, properties);
@@ -57,10 +76,15 @@ class Widget {
         this.children = [];
         this.pseudo = new Set();
         this.clutter_text = this;
-        this.vadjustment = {remove_transition() {}};
+        this.vadjustment = {
+            value: 0,
+            remove_transition() { this.target = undefined; },
+        };
+        if (this.child)
+            this.child.parent = this;
     }
     add_constraint() {}
-    add_child(child) { this.children.push(child); }
+    add_child(child) { child.parent = this; this.children.push(child); }
     get_first_child() { return this.children[0] ?? null; }
     connect(signal, handler) { this.signals[signal] = handler; }
     connectObject(signal, handler, owner) {
@@ -82,17 +106,53 @@ class Widget {
     set_text(text) { this.text = text; this.signals['text-changed']?.(this); }
     set_markup(markup) { this.markup = markup; }
     set_style(style) { this.style = style; }
-    get_stage() { return globalThis.gmSearchPopup.stage; }
-    get_theme_node() { return {get_background_color: () => ({red: 1, green: 2, blue: 3})}; }
-    get_preferred_height() { return [0, 30]; }
-    has_allocation() { return false; }
+    get_stage() { return this === state.actor ? state.stage : this.parent?.get_stage(); }
+    get_theme_node() {
+        const scale = state.themeContext.scale_factor;
+        const max = this.style?.match(/max-height: (\\d+)px/);
+        return {
+            get_background_color: () => ({red: 1, green: 2, blue: 3}),
+            get_max_height: () => max ? Number(max[1]) * scale : -1,
+            get_length: () => 6 * scale,
+            get_vertical_padding: () => 0,
+            get_border_width: () => 0,
+        };
+    }
+    get_preferred_height() {
+        const rowHeight = 30 * state.themeContext.scale_factor;
+        if (this.style_class === 'global-menu-search-results')
+            return [0, Math.min(this.child.children.length * rowHeight, this.get_theme_node().get_max_height())];
+        return [0, rowHeight];
+    }
+    allocateHeight(height) {
+        this.paintedHeight = height;
+        this.emit('notify::allocation');
+    }
+    get_allocation_box() { return {get_height: () => this.paintedHeight}; }
+    has_allocation() { return state.allocated ?? false; }
+    remove_transition(name) { if (name === 'height') this.finishHeight = null; }
     add_style_pseudo_class(name) { this.pseudo.add(name); }
     remove_style_pseudo_class(name) { this.pseudo.delete(name); }
+    set track_hover(value) { if (!value) this.pseudo.delete('hover'); }
     set_pivot_point(x, y) { this.pivot = [x, y]; }
     set(properties) { Object.assign(this, properties); }
     remove_all_transitions() { this.finishFade?.(); }
     ease({onStopped, onComplete, duration, mode, ...properties}) {
+        if (!this.get_stage()) {
+            Object.assign(this, properties);
+            return;
+        }
         globalThis.gmSearchPopup.eases.push({duration, ...properties});
+        if ('height' in properties && state.deferHeight) {
+            this.finishHeight = () => {
+                this.finishHeight = null;
+                this.allocateHeight(properties.height);
+                onComplete?.();
+            };
+            return;
+        }
+        if (properties.opacity === 255 && globalThis.gmSearchPopup.deferOpen)
+            return;
         Object.assign(this, properties);
         if (properties.opacity === 0 && globalThis.gmSearchPopup.deferFade) {
             this.finishFade = () => {
@@ -111,17 +171,30 @@ class Widget {
 class Button extends Widget {}
 export default {
     Widget, BoxLayout: Widget, Entry: Widget, ScrollView: Widget, Label: Widget, Icon: Widget, Button,
-    ThemeContext: {get_for_stage: () => ({scale_factor: 1})},
+    ThemeContext: {get_for_stage: () => state.themeContext},
+    Settings: {get: () => ({enable_animations: globalThis.gmSearchPopup.animations ?? false})},
     PolicyType: {NEVER: 1, AUTOMATIC: 2},
-    Side: {LEFT: 0, RIGHT: 1, TOP: 2},
+    Side: {LEFT: 0, RIGHT: 1, TOP: 2, BOTTOM: 3},
 };
 `,
-        'resource:///org/gnome/shell/misc/animationUtils.js':
-            'export function ensureActorVisibleInScrollView() {}',
+        'resource:///org/gnome/shell/misc/animationUtils.js': `
+export function ensureActorVisibleInScrollView(scroll, button) {
+    const index = button.parent.children.indexOf(button);
+    if (index > 7)
+        scroll.vadjustment.target = index - 7;
+    else if (index < scroll.vadjustment.value)
+        scroll.vadjustment.target = index;
+}
+`,
         'resource:///org/gnome/shell/ui/main.js': `
 const state = globalThis.gmSearchPopup;
 export const layoutManager = {
-    focusMonitor: state.monitor,
+    focusMonitor: {index: 2},
+    primaryMonitor: state.monitor,
+    getWorkAreaForMonitor(index) {
+        state.monitorIndex = index;
+        return state.workAreas?.[index] ?? state.workArea ?? state.monitor;
+    },
     modalDialogGroup: {add_child(actor) { state.actor = actor; }},
     connectObject(_signal, _handler, owner) { state.monitorOwners.add(owner); },
     disconnectObject(owner) { state.monitorOwners.delete(owner); },
@@ -429,13 +502,16 @@ test('a click outside closes', () => {
     assert.equal(state.stage.is_grabbed, false);
 });
 
-test('open and close use the modal dialog fade and the actors go after it', () => {
+test('open rises and scales in from the top centre, close fades and shrinks, and the actors go after it', () => {
     const popup = openPopup();
     const box = popup._box;
-    assert.equal(box.scale_x, undefined, 'no scale of our own');
-    assert.deepEqual(state.eases[0], {duration: 100, opacity: 255});
+    assert.deepEqual(box.pivot, [0.5, 0]);
+    assert.deepEqual(state.eases, [
+        {duration: 150, opacity: 140},
+        {duration: 220, opacity: 255, scale_x: 1, scale_y: 1, translation_y: 0},
+    ], 'the initial hint fades along with the box');
     popup.close();
-    assert.deepEqual(state.eases[1], {duration: 100, opacity: 0});
+    assert.deepEqual(state.eases.at(-1), {duration: 140, opacity: 0, scale_x: 0.98, scale_y: 0.98});
     assert.equal(state.actor.reactive, false);
     assert.deepEqual(state.events.slice(-2), ['pop', 'destroy']);
 });
@@ -485,8 +561,11 @@ test('search uses theme typography', () => {
     assert.ok(!/\.global-menu-search[^{}]*\{[^}]*font-size:/u.test(css));
 });
 
-test('the fade comment follows the comment rules', () => {
-    assert.ok(readSource('menuSearch.js').split('\n').includes('// match the shell modal dialog fade'));
+test('the motion comments follow the comment rules', () => {
+    const comments = readSource('menuSearch.js').split('\n').map(line => line.trim()).filter(line => line.startsWith('//'));
+    assert.ok(comments.includes('// spotlight keeps the field a fifth of the way down the work area'));
+    for (const comment of comments)
+        assert.ok(comment === comment.toLowerCase() && !comment.endsWith('.'), comment);
 });
 
 test('the readme describes a ranking boost and recents before typing', () => {
@@ -542,7 +621,7 @@ test('the monitor size limits survive appearance and font setting updates', () =
     const box = popup._box;
     const checkLimits = () => {
         assert.ok(box.style.includes('max-width: 448px;'));
-        assert.ok(box.style.includes('max-height: 231px;'));
+        assert.ok(box.style.includes('max-height: 220px;'));
     };
     try {
         checkLimits();
@@ -591,6 +670,314 @@ test('blur my shell going away removes the blur from an open search', () => {
         popup.destroy();
     } finally {
         manager.destroy();
+    }
+});
+
+const wait = ms => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+    resolve();
+    return GLib.SOURCE_REMOVE;
+}));
+
+test('the field sits a fifth down the work area and stays put while results change', () => {
+    state.workArea = {x: 120, y: 250, width: 400, height: 250};
+    try {
+        const popup = openPopup();
+        const area = state.actor.children[0];
+        const box = popup._box;
+        assert.deepEqual([area.x, area.y, area.width, area.height], [120, 300, 400, 188]);
+        assert.equal(box.y_align, 2, 'results grow downward under the field');
+        assert.equal(box.y_expand, true, 'bin layout ignores y_align without expand');
+        assert.ok(!area.clip_to_allocation, 'the opening rise is not clipped');
+        const place = () => [area.x, area.y, area.height, box.y, box.translation_y, box.scale_y, box.y_align];
+        const before = place();
+        for (const text of ['step', 'zzzz', 'save', '']) {
+            type(popup, text);
+            assert.deepEqual(place(), before, text);
+        }
+        popup.destroy();
+    } finally {
+        delete state.workArea;
+    }
+});
+
+test('placement uses the focused window monitor and falls back to primary with no window', () => {
+    const {display} = globalThis.global;
+    const focus = display.focus_window;
+    state.workAreas = {1: {x: 700, y: 0, width: 500, height: 400}};
+    try {
+        display.focus_window = {get_monitor: () => 1};
+        const focused = openPopup();
+        assert.equal(state.monitorIndex, 1);
+        assert.equal(state.actor.children[0].x, 700);
+        focused.destroy();
+
+        display.focus_window = null;
+        const primary = openPopup();
+        assert.equal(state.monitorIndex, state.monitor.index);
+        assert.equal(state.actor.children[0].x, state.monitor.x);
+        primary.destroy();
+    } finally {
+        display.focus_window = focus;
+        delete state.workAreas;
+    }
+});
+
+test('work area and scale changes refit the open popup and disconnect on close', () => {
+    const {display} = globalThis.global;
+    const manager = createManager(settings);
+    const popup = openPopup();
+    const area = state.actor.children[0];
+    const box = popup._box;
+    try {
+        type(popup, 'step');
+        state.workArea = {x: 40, y: 60, width: 400, height: 250};
+        display.emit('workareas-changed');
+        assert.deepEqual([area.x, area.y, area.width, area.height], [40, 110, 400, 188]);
+        assert.ok(box.style.includes('max-width: 368px; max-height: 164px;'));
+        assert.equal(popup._scroll.style, 'max-height: 128px;');
+
+        state.scale = 2;
+        state.themeContext.emit('changed');
+        assert.ok(box.style.includes('max-width: 168px; max-height: 70px;'));
+        assert.ok(box.style.includes('border-radius: 12px;'));
+        assert.equal(popup._scroll.style, 'max-height: 34px;');
+        assert.equal(popup._entry.get_text(), 'step');
+
+        popup.close();
+        assert.equal(display.handlers.size, 0);
+        assert.equal(state.themeContext.handlers.size, 0);
+    } finally {
+        delete state.workArea;
+        delete state.scale;
+        popup.destroy();
+        manager.destroy();
+    }
+});
+
+test('the list height eases when the row count changes and stays inside the work area', () => {
+    state.workArea = {x: 0, y: 0, width: 480, height: 200};
+    try {
+        const popup = openPopup();
+        const scroll = popup._scroll;
+        scroll.allocateHeight(60);
+        state.eases = [];
+        type(popup, 'png');
+        assert.deepEqual(state.eases.filter(ease => 'height' in ease), [{duration: 180, height: 30}]);
+        assert.equal(scroll.height, -1, 'natural layout resumes after the ease');
+
+        scroll.allocateHeight(30);
+        state.eases = [];
+        type(popup, 'step');
+        assert.equal(scroll.style, 'max-height: 88px;', 'only the entry and gap consume the content cap');
+        assert.deepEqual(state.eases.filter(ease => 'height' in ease), [{duration: 180, height: 88}], 'capped by the room left');
+        assert.equal(scroll.get_preferred_height(-1)[1], 88, 'natural layout lands at the same height');
+        popup.destroy();
+    } finally {
+        delete state.workArea;
+    }
+});
+
+test('rapid height changes start from the last allocated height until a new frame lands', () => {
+    state.deferHeight = true;
+    const popup = openPopup();
+    try {
+        const scroll = popup._scroll;
+        scroll.allocateHeight(30);
+        type(popup, 'step');
+        const first = scroll.finishHeight;
+        assert.ok(first);
+        assert.equal(scroll.height, 30);
+        assert.equal(scroll.has_allocation(), false, 'relayout queued for the next frame');
+
+        type(popup, 'save');
+        assert.ok(scroll.finishHeight && scroll.finishHeight !== first);
+        assert.equal(scroll.height, 30);
+        assert.deepEqual(state.eases.filter(ease => 'height' in ease), [
+            {duration: 180, height: 184}, {duration: 180, height: 60},
+        ]);
+
+        scroll.allocateHeight(44);
+        type(popup, 'png');
+        assert.equal(scroll.height, 44, 'retarget from the intermediate allocation');
+        scroll.finishHeight();
+        assert.equal(scroll.height, -1);
+        assert.equal(scroll.paintedHeight, 30);
+    } finally {
+        delete state.deferHeight;
+        popup.destroy();
+    }
+});
+
+test('closing while opening and reopening while closing ease from the current values', () => {
+    state.deferOpen = true;
+    state.scale = 2;
+    try {
+        const popup = openPopup();
+        const first = popup._box;
+        assert.deepEqual([first.opacity, first.scale_x, first.scale_y, first.translation_y], [0, 0.96, 0.96, -16], 'the rise is in logical pixels');
+        first.set({opacity: 120, scale_x: 0.97, scale_y: 0.97, translation_y: -5});
+        state.deferFade = true;
+        popup.close();
+        assert.deepEqual(state.eases.at(-1), {duration: 140, opacity: 0, scale_x: 0.97, scale_y: 0.97}, 'a close mid-open never grows back');
+        assert.ok(first.finishFade);
+
+        first.set({opacity: 50, scale_x: 0.975, scale_y: 0.975, translation_y: -2});
+        state.events = [];
+        popup.open();
+        const second = popup._box;
+        assert.ok(second !== first);
+        assert.equal(first.finishFade, null, 'the fading actor is finished, not left behind');
+        assert.equal(state.events.filter(event => event === 'destroy').length, 1);
+        assert.deepEqual([second.opacity, second.scale_x, second.scale_y, second.translation_y], [50, 0.975, 0.975, -2]);
+        assert.deepEqual(state.eases.at(-1), {duration: 220, opacity: 255, scale_x: 1, scale_y: 1, translation_y: 0});
+        popup.destroy();
+        assert.equal(popup._closing, null);
+        assert.equal(popup.isOpen, false);
+    } finally {
+        delete state.deferOpen;
+        delete state.scale;
+        state.deferFade = false;
+    }
+});
+
+test('with animations off an activation closes at once and no timer of ours runs', () => {
+    state.animations = false;
+    try {
+        const popup = openPopup();
+        type(popup, 'png');
+        press(popup, KEYS.KEY_Return);
+        assert.equal(popup.isOpen, false);
+        assert.equal(popup._flashId, 0);
+        assert.equal(state.events.at(-1), 'export');
+    } finally {
+        delete state.animations;
+    }
+});
+
+test('with animations on the chosen row flashes, keys wait, then the popup closes once', async () => {
+    state.animations = true;
+    try {
+        const popup = openPopup();
+        type(popup, 'png');
+        const [row] = rows(popup);
+        row.pseudo.add('hover');
+        press(popup, KEYS.KEY_Return);
+        assert.ok(row.pseudo.has('active'), 'the theme active look flashes');
+        assert.ok(!row.pseudo.has('selected') && !row.pseudo.has('hover'), 'the theme active state has precedence');
+        assert.equal(row.style, 'transition-duration: 0ms;');
+        assert.ok(popup.isOpen, 'still open during the flash');
+        assert.equal(press(popup, KEYS.KEY_a), true, 'typed keys are held during the flash');
+        press(popup, KEYS.KEY_Return);
+        popup._entry.clutter_text.emit('activate');
+        await wait(150);
+        assert.equal(popup.isOpen, false);
+        assert.equal(popup._flashId, 0);
+        assert.equal(state.events.filter(event => event === 'export').length, 1);
+
+        const again = openPopup();
+        type(again, 'png');
+        press(again, KEYS.KEY_Return);
+        again.close();
+        assert.equal(again._flashId, 0, 'close drops the flash timer');
+        await wait(150);
+        assert.ok(!state.events.includes('export'), 'a close during the flash runs nothing');
+        again.destroy();
+    } finally {
+        delete state.animations;
+    }
+});
+
+test('Enter and click capture the chosen action and revision before the flash', async () => {
+    state.animations = true;
+    try {
+        for (const activate of [popup => press(popup, KEYS.KEY_Return), popup => rows(popup)[0].emit('clicked')]) {
+            let revision = 1;
+            let activated;
+            const popup = openPopup({getMenuRevision: () => revision}, [{
+                label: 'Save', onActivate: (_dispatched, chosenRevision) => { activated = chosenRevision; },
+            }]);
+            type(popup, 'save');
+            const [row] = rows(popup);
+            row.pseudo.add('hover');
+            activate(popup);
+            row.pseudo.delete('active');
+            row.emit('notify::pressed');
+            assert.ok(row.pseudo.has('active'), 'the flash survives the button release');
+            assert.ok(!row.pseudo.has('hover'));
+            revision++;
+            popup.refresh();
+            assert.ok(popup.isOpen);
+            await wait(150);
+            assert.equal(activated, 1);
+            assert.equal(popup.isOpen, false);
+            popup.destroy();
+        }
+    } finally {
+        delete state.animations;
+    }
+});
+
+test('rows rise in with a short stagger on first fill and only new rows move after that', () => {
+    const popup = openPopup();
+    assert.equal(hint(popup), 'Type to search the menus');
+    const rowEases = () => state.eases.filter(ease => 'delay' in ease);
+    state.eases = [];
+    type(popup, 'step');
+    assert.deepEqual(rowEases().map(ease => ease.delay), [0, 16, 32, 48, 64, 80, 96, 112], 'first 8 rows only');
+    assert.ok(rowEases().every(ease => ease.duration === 80 && ease.opacity === 255 && ease.translation_y === 0));
+    assert.ok(112 + 80 < 200, 'the whole stagger stays under 200 ms');
+    assert.ok(rows(popup).slice(8).every(row => row.translation_y === undefined));
+
+    state.eases = [];
+    type(popup, 'step 1');
+    assert.deepEqual(rowEases(), [], 'narrowing moves nothing');
+    type(popup, 'png');
+    assert.deepEqual(rowEases().map(ease => ease.delay), [0], 'a new row moves without a stagger');
+
+    state.eases = [];
+    type(popup, 'zzzz');
+    assert.deepEqual(state.eases, [{duration: 150, opacity: 140}], 'the no-results state fades in');
+    const label = popup._list.get_first_child();
+    state.eases = [];
+    type(popup, 'zzzzz');
+    assert.deepEqual(state.eases, [], 'the same state does not fade again');
+    assert.equal(popup._list.get_first_child(), label, 'an unchanged hint keeps its running fade');
+    popup.destroy();
+});
+
+test('the theme selected look follows up and down and crossfades between rows', () => {
+    const popup = openPopup();
+    type(popup, 'step');
+    const marked = () => rows(popup).flatMap((row, i) => row.pseudo.has('selected') ? [i] : []);
+    assert.deepEqual(marked(), [0]);
+    press(popup, KEYS.KEY_Down);
+    assert.deepEqual(marked(), [1]);
+    press(popup, KEYS.KEY_Down);
+    assert.deepEqual(marked(), [2]);
+    press(popup, KEYS.KEY_Up);
+    assert.deepEqual(marked(), [1]);
+    press(popup, KEYS.KEY_Up);
+    press(popup, KEYS.KEY_Up);
+    assert.deepEqual(marked(), [11]);
+    assert.ok(/\.global-menu-search \.global-menu-search-result \{\s*transition-duration: 120ms;\s*\}/u.test(readSource('stylesheet.css')));
+    popup.destroy();
+});
+
+test('home cancels an in-flight end scroll when the first row is still visible', () => {
+    state.allocated = true;
+    const popup = openPopup();
+    try {
+        type(popup, 'step');
+        const adjustment = popup._scroll.vadjustment;
+        press(popup, KEYS.KEY_End, 4);
+        assert.equal(adjustment.target, 4);
+        press(popup, KEYS.KEY_Home, 4);
+        assert.equal(selected(popup), 'Step 0');
+        assert.equal(adjustment.target, undefined);
+        assert.equal(adjustment.value, 0);
+    } finally {
+        popup.destroy();
+        delete state.allocated;
     }
 });
 

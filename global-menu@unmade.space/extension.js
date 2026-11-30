@@ -87,6 +87,7 @@ class MenuBar {
 		this._requestApp = null;
 		this._searchTree = null;
 		this._searchVersion = 0;
+		this._searchRevision = 0;
 		this._onSearchInvalidated = onSearchInvalidated;
 		this._isSearchOpen = isSearchOpen;
 		this._focusHeld = false;
@@ -178,8 +179,11 @@ class MenuBar {
 			Main.sessionMode.isLocked || Main.screenShield?.locked)
 			return [];
 		const version = this._searchVersion;
+		const revision = this._searchRevision;
 		const owner = this._proxy.nameOwner;
-		const canActivate = () => version === this._searchVersion &&
+		// a chosen revision survives a tree refresh within the same session
+		const canActivate = (chosenRevision = this._searchRevision) =>
+			revision === chosenRevision && version === this._searchVersion &&
 			focus === global.display.focus_window && owner === this._proxy.nameOwner &&
 			this._isSearchApp(focus) &&
 			Main.actionMode === Shell.ActionMode.NORMAL && !Main.sessionMode.isLocked &&
@@ -187,8 +191,8 @@ class MenuBar {
 		const request = this._request;
 		const tree = owner && this._searchTree?.owner === owner ? this._searchTree.items : [];
 		const appName = this._searchApp?.get_name() ?? '';
-		const native = this._native.searchMenus(tree, appName, (key, dispatched) => {
-			if (!canActivate())
+		const native = this._native.searchMenus(tree, appName, (key, dispatched, chosenRevision) => {
+			if (!canActivate(chosenRevision))
 				return;
 			this._proxy.ActivateSearchItem(owner, request, key, dispatched);
 		});
@@ -205,6 +209,10 @@ class MenuBar {
 		return {id: this._searchApp?.get_id() ?? null, name: this._searchApp?.get_name() ?? ''};
 	}
 
+	get searchRevision() {
+		return this._searchRevision;
+	}
+
 	searchLoading() {
 		return !this._blank && !!this._request && !!this._proxy.nameOwner && !this._searchTree;
 	}
@@ -216,7 +224,10 @@ class MenuBar {
 
 	// a new tree refreshes an open search and anything else closes it
 	_invalidateSearch(refresh = false) {
-		this._searchVersion++;
+		if (refresh)
+			this._searchRevision++;
+		else
+			this._searchVersion++;
 		this._onSearchInvalidated?.(refresh);
 	}
 
@@ -675,6 +686,7 @@ export default class GlobalMenuExtension extends Extension {
 			getApp: () => this._menubar.searchApp(),
 			isLoading: () => this._menubar.searchLoading(),
 			requestMenus: () => this._menubar.requestSearchTree(),
+			getMenuRevision: () => this._menubar.searchRevision,
 		});
 		Main.wm.addKeybinding('open-menu-key', this._settings,
 			Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, Shell.ActionMode.NORMAL, openFirstMenu);

@@ -203,7 +203,7 @@ export class NativeMenu {
     }
     searchMenus(nodes, appName, activate) {
         return nodes.map(i => ({label: appName + ' ' + i.label, key: i.key, accel: i.accel, submenu: i.submenu,
-            onActivate: dispatched => activate(i.key, dispatched)}));
+            onActivate: (dispatched, revision) => activate(i.key, dispatched, revision)}));
     }
     closeAllMenus() {}
     destroy() { globalThis.gmTest.event('native.destroy'); }
@@ -343,6 +343,7 @@ const {default: ExtensionWithSearch} = await importWithStubs('extension.js', {
         ...extensionStubs.resources,
         'resource:///gm-test/Shell.js': extensionStubs.resources['resource:///gm-test/Shell.js'].replace('NORMAL: 1', 'NORMAL: 1, SYSTEM_MODAL: 2'),
         'resource:///gm-test/St.js': `
+const themeContext = Object.assign(new globalThis.gmTest.Emitter(), {scale_factor: 1});
 class Widget extends globalThis.gmTest.Emitter {
     constructor(properties) {
         super();
@@ -359,6 +360,7 @@ class Widget extends globalThis.gmTest.Emitter {
     set_text(text) { this.text = text; this.emit('text-changed'); }
     set_markup() {}
     set_style() {}
+    set(properties) { Object.assign(this, properties); }
     has_allocation() { return false; }
     add_style_pseudo_class() {}
     remove_style_pseudo_class() {}
@@ -367,7 +369,8 @@ class Widget extends globalThis.gmTest.Emitter {
 }
 export default {
     Widget, BoxLayout: Widget, Entry: Widget, ScrollView: Widget, Label: Widget, Icon: Widget, Button: Widget,
-    ThemeContext: {get_for_stage: () => ({scale_factor: 1})},
+    ThemeContext: {get_for_stage: () => themeContext},
+    Settings: {get: () => ({enable_animations: false})},
     PolicyType: {NEVER: 1, AUTOMATIC: 2},
 };
 `,
@@ -381,6 +384,8 @@ export default {
 const state = globalThis.gmTest;
 export const layoutManager = Object.assign(new state.Emitter(), {
     focusMonitor: {x: 0, y: 0, width: 800, height: 600},
+    get primaryMonitor() { return {index: 0, ...this.focusMonitor}; },
+    getWorkAreaForMonitor() { return this.focusMonitor; },
     modalDialogGroup: {add_child(actor) { state.searchActor = actor; }},
 });
 export function pushModal() {
@@ -517,6 +522,7 @@ function makeApp(id) {
 function makeWindow(app, {title = 'Main', transientFor = null, attached = false, xid = null, menubar = false} = {}) {
     const win = Object.assign(new Emitter(), {
         app,
+        get_monitor: () => 0,
         get_transient_for: () => transientFor,
         is_attached_dialog: () => attached,
         get_client_type: () => (xid ? CLIENT_X11 : CLIENT_WAYLAND),
@@ -1352,6 +1358,30 @@ test('mapping activation expires on a new grab, session change, lock, focus chan
         guard = freshGuard();
     }, {daemonFirst: false});
     assert.equal(guard(), false, 'extension disabled');
+});
+
+test('a confirmed search activation survives a tree refresh but expires on a session change', async () => {
+    reset();
+    const {main} = focusedMainWindow();
+    await session(async (_ext, daemon) => {
+        await connected(daemon, main);
+        const request = daemon.lastWindowData().request;
+        daemon.sendTree([{label: 'Save', key: 'save', action: true}], request);
+        await until(() => trees().length === 1, 'the menu tree');
+        const [result] = t.searchMenus(true);
+        const revision = t.searchOptions.getMenuRevision();
+        daemon.sendTree([{label: 'Save As', key: 'save-as', action: true}], request);
+        await until(() => t.searchOptions.getMenuRevision() !== revision, 'the refreshed menu revision');
+
+        result.onActivate(undefined, revision);
+        await until(() => daemon.count('ActivateSearchItem') === 1, 'the confirmed activation');
+        assert.deepEqual(daemon.calls.at(-1), ['ActivateSearchItem', request, 'save']);
+
+        t.sessionMode.emit('updated');
+        result.onActivate(undefined, revision);
+        await wait(50);
+        assert.equal(daemon.count('ActivateSearchItem'), 1);
+    });
 });
 
 test('search survives its x11 modal grab, refreshes results and dispatches Enter after focus returns', async () => {

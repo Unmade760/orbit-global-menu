@@ -85,9 +85,10 @@ export class ShortcutMenu {
 	}
 
 	_toSpecs(items, canActivate, forSearch = false) {
-		const guarded = activate => dispatched => {
-			if (!canActivate || canActivate())
-				activate(forSearch ? dispatched : undefined);
+		const guarded = activate => (dispatched, revision) => {
+			const allowed = forSearch ? () => canActivate(revision) : canActivate;
+			if (!allowed || allowed())
+				activate(forSearch ? dispatched : undefined, allowed);
 		};
 		return items.map(item => {
 			if (item.separator)
@@ -98,8 +99,8 @@ export class ShortcutMenu {
 				const spec = {
 					label: item.label,
 					accel: item.shortcut,
-					onActivate: guarded(dispatched =>
-						activateActionAfterMenu(item.action, item.target, item.shortcut, canActivate, dispatched)),
+					onActivate: guarded((dispatched, allowed) =>
+						activateActionAfterMenu(item.action, item.target, item.shortcut, allowed, dispatched)),
 				};
 				if (forSearch)
 					spec.searchAction = [item.action, item.target];
@@ -109,7 +110,7 @@ export class ShortcutMenu {
 				return {
 					label: item.label,
 					accel: item.shortcut,
-					onActivate: guarded(dispatched => sendShortcutAfterMenu(item.shortcut, canActivate, dispatched)),
+					onActivate: guarded((dispatched, allowed) => sendShortcutAfterMenu(item.shortcut, allowed, dispatched)),
 				};
 			}
 			return {label: item.label, enabled: false};
