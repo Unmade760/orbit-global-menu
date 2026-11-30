@@ -699,3 +699,126 @@ def test_window_without_menus_gives_an_empty_tree():
 	model._update_menus()
 	assert json_tree(model) == []
 	assert model.top_level_menus == []
+
+
+def test_dotted_action_names_go_to_their_own_group():
+	# gio action names may hold dots so only the first dot ends the prefix
+	session, model = load({
+		(0, 0): [gtk_item(label='_Run', submenu=(1, 0))],
+		(1, 0): [
+			gtk_item(label='_Launch', action='win.example.app.launch'),
+			gtk_item(label='_Sync', action='app.x.y'),
+		],
+	}, {'win.example.app.launch': gtk_describe(True), 'app.x.y': gtk_describe(True)})
+	tree = json_tree(model)
+	assert find(tree, '_Run', '_Launch')['enabled'] is True
+	model.activate('_Run  »  _Launch')
+	model.activate('_Run  »  _Sync')
+	sent = [(c[1], c[4][0]) for c in session.calls_to('Activate')]
+	assert sent == [(WIN_PATH, 'example.app.launch'), (APP_PATH, 'x.y')]
+
+
+HUNG = ('org.freedesktop.DBus.Error.NoReply', 'org.freedesktop.DBus.Error.Timeout')
+
+
+def failing_start(session, fail, path=MENUBAR_PATH):
+	# fail gets the groups and returns a dbus error name to raise or None
+	start = session.handlers[(GTK_BUS, path, 'org.gtk.Menus', 'Start')]
+
+	def wrapped(groups):
+		name = fail(sorted(int(g) for g in groups))
+		if name:
+			raise dbus.exceptions.DBusException('start failed', name=name)
+		return start(groups)
+	session.on(GTK_BUS, path, 'org.gtk.Menus', 'Start', wrapped)
+
+
+def fail_once(groups_to_fail, name='org.freedesktop.DBus.Error.Failed'):
+	left = [True]
+
+	def fail(groups):
+		if left and set(groups_to_fail) & set(groups):
+			left.pop()
+			return name
+		return None
+	return fail
+
+
+def build(menus, fail, props=GTK_PROPS, app_menus=None):
+	session = FakeSession()
+	no_registrar(session)
+	install_gtk_app(session, menus, ACTIONS, props=props, app_menus=app_menus)
+	failing_start(session, fail)
+	model = MenuModel(session, FakeWindow(props))
+	model._update_menus()
+	return session, model
+
+
+def add_help_menu(session):
+	menus_changed(session, (0, 1, 2, 0, [gtk_item(label='_Help', action='app.new')]))
+	pump()
+
+
+def test_a_submenu_start_that_failed_at_load_is_retried_on_the_next_change():
+	session, model = build(MENUS, fail_once([1, 2]))
+	assert [n['label'] for n in json_tree(model)] == ['_File', '_View']
+	add_help_menu(session)
+	assert started_groups(session) == [0, 1, 1, 2, 2]
+	assert find(json_tree(model), '_View', 'Show _Grid')['enabled'] is True
+	model.gtkmenu.remove_actions_listener()
+	assert ended_groups(session) == [0, 1, 2]
+
+
+def test_a_new_submenu_whose_start_failed_is_retried_on_the_next_change():
+	menus = dict(MENUS)
+	session, model = build(menus, fail_once([3]))
+	menus[(3, 0)] = [gtk_item(label='_Zoom In', action='app.new')]
+	menus_changed(session, (2, 1, 1, 0, [gtk_item(label='_Zoom', submenu=(3, 0))]))
+	pump()
+	assert find(json_tree(model), '_View', '_Zoom').get('children', []) == []
+	add_help_menu(session)
+	assert started_groups(session) == [0, 1, 2, 3, 3]
+	assert [c['label'] for c in find(json_tree(model), '_View', '_Zoom')['children']] == ['_Zoom In']
+
+
+def test_a_failed_group_and_a_newer_one_are_both_started_on_the_next_change():
+	# the earlier retry let an older failure hold back a newer group
+	menus = dict(MENUS)
+	session, model = build(menus, fail_once([3]))
+	menus[(3, 0)] = [gtk_item(label='_Zoom In', action='app.new')]
+	menus[(4, 0)] = [gtk_item(label='_Fit', action='app.new')]
+	menus_changed(session, (2, 1, 1, 0, [gtk_item(label='_Zoom', submenu=(3, 0))]))
+	pump()
+	menus_changed(session, (2, 1, 2, 0, [gtk_item(label='_Page', submenu=(4, 0))]))
+	pump()
+	tree = json_tree(model)
+	assert [c['label'] for c in find(tree, '_View', '_Zoom')['children']] == ['_Zoom In']
+	assert [c['label'] for c in find(tree, '_View', '_Page')['children']] == ['_Fit']
+
+
+@pytest.mark.parametrize('error', HUNG)
+def test_a_hung_root_gets_one_start_and_the_app_menu_none(error):
+	session, model = build(MENUS, lambda groups: error, props=GTK_APP_MENU_PROPS, app_menus=APP_MENU)
+	assert len(session.calls_to('Start')) == 1
+	assert json_tree(model) == []
+
+
+@pytest.mark.parametrize('error', HUNG)
+def test_a_hung_exporter_gets_one_blocking_start_however_often_it_changes(error):
+	# the earlier retry made 10 blocking starts as the group left and came back
+	menus = dict(MENUS)
+	session, model = build(menus, lambda groups: error if 3 in groups else None)
+	menus[(3, 0)] = [gtk_item(label='_Zoom In', action='app.new')]
+	zoom = gtk_item(label='_Zoom', submenu=(3, 0))
+	menus_changed(session, (2, 1, 1, 0, [zoom]))
+	pump()
+	assert started_groups(session) == [0, 1, 2, 3]
+	for _ in range(3):
+		add_help_menu(session)
+		menus_changed(session, (2, 1, 1, 1, []))
+		pump()
+		menus_changed(session, (2, 1, 1, 0, [zoom]))
+		pump()
+	assert started_groups(session) == [0, 1, 2, 3]
+	assert ended_groups(session) == [3]
+	assert find(json_tree(model), '_File', '_New')['enabled'] is True

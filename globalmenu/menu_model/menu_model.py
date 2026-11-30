@@ -17,6 +17,7 @@ from globalmenu.menu_model.menu_item import DbusGtkMenuItem, DbusAppMenuItem
 CLIENT_TIMEOUT = 2
 
 GONE_ERRORS = ('org.freedesktop.DBus.Error.ServiceUnknown', 'org.freedesktop.DBus.Error.NameHasNoOwner')
+HUNG_ERRORS = ('org.freedesktop.DBus.Error.NoReply', 'org.freedesktop.DBus.Error.Timeout')
 
 
 # an app that quits while it is read fails the queued call anyway
@@ -59,6 +60,7 @@ class DbusGtkMenu(object):
 		self.action_groups = {}
 		self._node_seq    = 0
 		self._rebuild_id = 0
+		self._hung       = False
 		self.session      = session
 		self.bus_name     = window.get_utf8_prop('_GTK_UNIQUE_BUS_NAME')
 		self.app_path     = window.get_utf8_prop('_GTK_APPLICATION_OBJECT_PATH')
@@ -75,20 +77,18 @@ class DbusGtkMenu(object):
 		action = self.actions.get(selection, '')
 		target = self.targets.get(selection)
 
-		if 'app.' in action:
-			self.send_action(action, 'app.', self.app_path, target)
-		elif 'win.' in action:
-			self.send_action(action, 'win.', self.win_path, target)
-		elif 'unity.' in action:
-			self.send_action(action, 'unity.', self.menubar_path, target)
+		prefix, dot, name = action.partition('.')
+		path = self._actions_path(prefix + dot)
+		if path:
+			self.send_action(name, path, target)
 
-	def send_action(self, name, prefix, path, target=None):
+	def send_action(self, name, path, target=None):
 		obj       = self.session.get_object(self.bus_name, path)
 		interface = dbus.Interface(obj, dbus_interface='org.gtk.Actions')
 
 		# target keeps its dbus type which must match the action parameter type
 		parameter = dbus.Array([] if target is None else [target], signature='v')
-		interface.Activate(name.replace(prefix, ''), parameter, dbus.Dictionary({}, signature='sv'), timeout=CLIENT_TIMEOUT)
+		interface.Activate(name, parameter, dbus.Dictionary({}, signature='sv'), timeout=CLIENT_TIMEOUT)
 
 	def get_results(self):
 		for path in filter(None, (self.menubar_path, self.appmenu_path)):
@@ -103,6 +103,8 @@ class DbusGtkMenu(object):
 			try:
 				self._sync_groups(path)
 			except dbus.exceptions.DBusException:
+				pass
+			if not self.groups[path]:
 				del self.results[path]
 
 		if self.results:
@@ -116,10 +118,19 @@ class DbusGtkMenu(object):
 		while True:
 			linked = self._linked_groups(menus)
 			new = sorted(linked - groups)
-			if not new:
+			if not new or self._hung:
+				break
+			# a group counts only once started so the next change burst retries it
+			try:
+				reply = interface.Start(dbus.Array(new, signature='u'), timeout=CLIENT_TIMEOUT)
+			except dbus.exceptions.DBusException as error:
+				# a hung exporter blocks every start so it gets no more
+				if error.get_dbus_name() in HUNG_ERRORS:
+					self._hung = True
+					interface.End(dbus.Array(new, signature='u'), ignore_reply=True)
 				break
 			groups.update(new)
-			for group, menu, items in interface.Start(dbus.Array(new, signature='u'), timeout=CLIENT_TIMEOUT):
+			for group, menu, items in reply:
 				menus[(int(group), int(menu))] = list(items)
 
 		dead = sorted(groups - linked)
