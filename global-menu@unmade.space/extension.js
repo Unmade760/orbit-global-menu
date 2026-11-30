@@ -44,32 +44,37 @@ function openFirstMenu() {
 class MenuTreeCache {
 	constructor(size = 10) {
 		this._size = size;
-		this._lru = [];
 		this._entries = new Map();
 	}
 
-	get(appId, owner) {
-		const entry = this._entries.get(appId);
-		return owner && entry?.owner === owner ? entry.items : undefined;
+	// a window with no tree of its own shows the newest tree of its app until it answers
+	get(appId, win, owner) {
+		if (!owner)
+			return undefined;
+		const own = this._entries.get(win);
+		if (own?.owner === owner)
+			return own.items;
+		return [...this._entries.values()].findLast(entry =>
+			entry.appId === appId && entry.owner === owner)?.items;
 	}
 
-	store(key, items, owner) {
-		this.delete(key);
-		this._lru.push(key);
-		this._entries.set(key, {items, owner});
+	store(win, appId, items, owner) {
+		this.delete(win);
+		this._entries.set(win, {appId, items, owner});
+		win.connectObject('unmanaging', () => this.delete(win), this);
 
-		if (this._lru.length > this._size)
-			this._entries.delete(this._lru.shift());
+		if (this._entries.size > this._size)
+			this.delete(this._entries.keys().next().value);
 	}
 
-	delete(key) {
-		if (this._entries.delete(key))
-			this._lru.splice(this._lru.indexOf(key), 1);
+	delete(win) {
+		if (this._entries.delete(win))
+			win.disconnectObject(this);
 	}
 
 	clear() {
-		this._lru = [];
-		this._entries.clear();
+		for (const win of [...this._entries.keys()])
+			this.delete(win);
 	}
 }
 
@@ -85,6 +90,7 @@ class MenuBar {
 		// drop trees whose request id is stale
 		this._request = null;
 		this._requestApp = null;
+		this._requestWindow = null;
 		this._searchTree = null;
 		this._searchVersion = 0;
 		this._searchRevision = 0;
@@ -93,7 +99,6 @@ class MenuBar {
 		this._focusHeld = false;
 		this._settleId = 0;
 		this._watchedWindows = new Set();
-		this._menuSource = null;
 		this._unmanagingWindows = new WeakSet();
 
 		this._proxy = new DaemonProxy({
@@ -105,8 +110,8 @@ class MenuBar {
 					this._searchTree = {items, owner, json};
 					this._invalidateSearch(true);
 				}
-				if (items.length > 0)
-					this._cache.store(this._requestApp, items, owner);
+				if (items.length > 0 && this._requestWindow)
+					this._cache.store(this._requestWindow, this._requestApp, items, owner);
 				this.setMenuTree(items);
 			},
 			// rows of an open popup belong to the old owner
@@ -283,13 +288,11 @@ class MenuBar {
 				win.connectObject('unmanaging', () => this._onUnmanaging(win), this);
 		}
 		this._watchedWindows = windows;
-		this._menuSource = source;
 	}
 
 	_onUnmanaging(win) {
 		this._unmanagingWindows.add(win);
-		if (win === this._menuSource)
-			this._cache.delete(this._requestApp);
+		this._cache.delete(win);
 		this._focusHeld = false;
 		this._cancelFocusSettle();
 		this._closeAllMenus();
@@ -299,6 +302,7 @@ class MenuBar {
 	refresh() {
 		this._request = null;
 		this._requestApp = null;
+		this._requestWindow = null;
 		const liveFocus = global.display.focus_window;
 		let focus = this._menuFocus();
 		if (this._unmanagingWindows.has(focus))
@@ -346,7 +350,7 @@ class MenuBar {
 		}
 
 		const appId = focusApp.get_id();
-		const cached = this._cache.get(appId, this._proxy.nameOwner);
+		const cached = this._cache.get(appId, win, this._proxy.nameOwner);
 		if (cached) {
 			this.setMenuTree(cached);
 		} else if (this._shortcutMapping) {
@@ -359,6 +363,7 @@ class MenuBar {
 
 		this._request = GLib.uuid_string_random();
 		this._requestApp = appId;
+		this._requestWindow = win;
 		this._proxy.WindowSwitched({...this._windowData(win), request: this._request});
 	}
 
@@ -388,6 +393,7 @@ class MenuBar {
 		this._requestedFocus = null;
 		this._fallback?.setWindow(null);
 		this._searchTree = null;
+		this._cache.clear();
 		for (const [source, id] of this._shellHandlers)
 			source.disconnect(id);
 		this._shellHandlers = [];

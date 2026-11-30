@@ -1579,6 +1579,60 @@ test('a tree answering the latest window switch is shown and cached for its app'
     });
 });
 
+// R2-CACHE: trees are cached per window
+
+const EDIT_TREE = [{label: 'Edit', key: 'Edit', children: []}];
+
+test('each window of an app gets its own cached tree, never another window\'s', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    const second = makeWindow(app, {title: 'Second', menubar: true});
+    await session(async (ext, daemon) => {
+        await connected(daemon, main);
+        daemon.sendTree(TREE, daemon.lastWindowData().request);
+        await until(() => trees().at(-1) === 'native.setItems File', 'the first tree');
+        await focusAndReport(daemon, second);
+        daemon.sendTree(EDIT_TREE, daemon.lastWindowData().request);
+        await until(() => trees().at(-1) === 'native.setItems Edit', 'the second tree');
+        focus(main);
+        assert.equal(trees().at(-1), 'native.setItems File', 'the first window from its own cache');
+        focus(second);
+        assert.equal(trees().at(-1), 'native.setItems Edit', 'the second window from its own cache');
+    });
+});
+
+test('a window with no tree yet shows its app\'s last tree until its own arrives', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    const fresh = makeWindow(app, {title: 'Fresh', menubar: true});
+    await session(async (ext, daemon) => {
+        await connected(daemon, main);
+        daemon.sendTree(TREE, daemon.lastWindowData().request);
+        await until(() => trees().at(-1) === 'native.setItems File', 'the first tree');
+        await focusAndReport(daemon, fresh);
+        assert.equal(trees().at(-1), 'native.setItems File', 'the app tree while pending');
+        daemon.sendTree(EDIT_TREE, daemon.lastWindowData().request);
+        await until(() => trees().at(-1) === 'native.setItems Edit', 'its own tree replaces it');
+    });
+});
+
+test('a window that closes while unfocused drops its cached tree', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    const viewer = makeWindow(makeApp('org.example.Viewer'), {title: 'Photo'});
+    await session(async (ext, daemon) => {
+        await connected(daemon, main);
+        daemon.sendTree(TREE, daemon.lastWindowData().request);
+        await until(() => trees().at(-1) === 'native.setItems File', 'the tree');
+        await focusAndReport(daemon, viewer);
+        main.emit('unmanaging');
+        assert.equal(main.handlerCount, 0, 'nothing holds the closed window');
+        const before = trees().length;
+        await focusAndReport(daemon, makeWindow(app, {title: 'New', menubar: true}));
+        assert.ok(!trees().slice(before).includes('native.setItems File'), 'the closed window tree is gone');
+    });
+});
+
 test('with no window focused, a tree for the last window is not shown', async () => {
     reset();
     const {main} = focusedMainWindow();
