@@ -31,12 +31,16 @@ def _keep_proxy_record(record):
 logging.getLogger('dbus.proxies').addFilter(_keep_proxy_record)
 
 
-def claim_key(item, actions):
+# the hud lists items by label so a repeated label gets an ordinal
+# but an open popup keeps old rows and an ordinal moves to a sibling
+# so the extension gets a key from the exporter identity instead
+def claim_key(item, actions, keys, identity):
 	key, n = item.text, 2
 	while key in actions:
 		key = '%s  #%d' % (item.text, n)
 		n += 1
-	item.text = key
+	item.text = '\x1f' + identity
+	keys[item.text] = key
 	return key
 
 
@@ -47,6 +51,7 @@ class DbusGtkMenu(object):
 		self.groups       = {}
 		self.menu_interfaces = {}
 		self.actions      = {}
+		self.keys         = {}
 		self.targets      = {}
 		self.accels       = {}
 		self.tree         = Tree()
@@ -66,6 +71,7 @@ class DbusGtkMenu(object):
 		self.on_changed = on_changed
 
 	def activate(self, selection):
+		selection = self.keys.get(selection, selection)
 		action = self.actions.get(selection, '')
 		target = self.targets.get(selection)
 
@@ -174,6 +180,7 @@ class DbusGtkMenu(object):
 		self.tree = Tree()
 		self.tree.create_node('Root', 'Root')
 		self.actions = {}
+		self.keys = {}
 		self.targets = {}
 		self.nodes_by_action = {}
 		self.top_level_menus = []
@@ -220,7 +227,8 @@ class DbusGtkMenu(object):
 				if ':submenu' in menu:
 					self.collect_entries(menus, menu_path, node_id, menu[':submenu'])
 				elif 'action' in menu:
-					key = claim_key(menu_item, self.actions)
+					identity = [menu_item.text, menu_item.action] + ([] if menu_item.target is None else [str(menu_item.target)])
+					key = claim_key(menu_item, self.actions, self.keys, '\x1f'.join(identity))
 					self.actions[key] = menu_item.action
 					if menu_item.target is not None:
 						self.targets[key] = menu_item.target
@@ -317,6 +325,7 @@ class DbusAppMenu(object):
 
 	def __init__(self, session, window, on_changed=None):
 		self.actions   = {}
+		self.keys      = {}
 		self.accels    = {}
 		self.tree      = Tree()
 		self.session   = session
@@ -329,7 +338,9 @@ class DbusAppMenu(object):
 		self.results = None
 
 	def activate(self, selection):
-		action = self.actions[selection]
+		action = self.actions.get(self.keys.get(selection, selection))
+		if action is None:
+			return
 		try:
 			self.interface.Event(action, 'clicked', 0, 0, timeout=CLIENT_TIMEOUT)
 		except Exception as error:
@@ -355,7 +366,7 @@ class DbusAppMenu(object):
 		items = (node.data for node in self.tree.all_nodes_itr())
 		return [
 			item.action for item in items
-			if not item.separator and self.actions.get(item.text) == item.action and self._label_path(item.action) == path
+			if not item.separator and self.actions.get(self.keys.get(item.text)) == item.action and self._label_path(item.action) == path
 		]
 
 	def _label_path(self, action):
@@ -377,6 +388,7 @@ class DbusAppMenu(object):
 
 	def clear(self):
 		self.actions = {}
+		self.keys = {}
 		self.accels = {}
 		self.tree = Tree()
 		self.top_level_menus = []
@@ -452,7 +464,7 @@ class DbusAppMenu(object):
 				self.collect_entries(child, menu_path, menu_item.action)
 
 		elif bool(menu_item.label) or menu_item.separator:
-			self.actions[claim_key(menu_item, self.actions)] = menu_item.action
+			self.actions[claim_key(menu_item, self.actions, self.keys, str(menu_item.action))] = menu_item.action
 
 	def on_actions_changed(self, updated, removed):
 		updates = dict(updated)
@@ -485,6 +497,7 @@ class DbusAppMenu(object):
 	def _update(self):
 		self._update_timer = 0
 		self.actions = {}
+		self.keys = {}
 		self.accels = {}
 		self.tree = Tree()
 		self.get_results()
@@ -519,6 +532,7 @@ class MenuModel:
 			traceback.print_exc()
 			self.gtkmenu.tree = Tree()
 			self.gtkmenu.actions = {}
+			self.gtkmenu.keys = {}
 			self.gtkmenu.top_level_menus = []
 
 		if not len(self.gtkmenu.tree):
@@ -564,10 +578,10 @@ class MenuModel:
 			return self.appmenu.top_level_menus
 
 	def activate(self, selection):
-		if selection in self.gtkmenu.actions:
+		if selection in self.gtkmenu.actions or selection in self.gtkmenu.keys:
 			self.gtkmenu.activate(selection)
 
-		elif selection in self.appmenu.actions:
+		elif selection in self.appmenu.actions or selection in self.appmenu.keys:
 			self.appmenu.activate(selection)
 
 	def handle_empty(self, actions):

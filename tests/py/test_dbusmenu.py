@@ -121,6 +121,22 @@ def test_same_named_items_each_activate_their_own_id():
 	assert clicked == [2, 3]
 
 
+def test_key_of_a_removed_item_never_moves_to_its_namesake():
+	# a popup left open keeps the rows it was built with
+	window_menu = lambda *ids: dm(0, SUB, [dm(1, {'label': '_Window', **SUB}, [dm(i, {'label': 'Untitled'}) for i in ids])])
+	session, window, model, _ = changing_app(window_menu(2, 3))
+	first, second = [n['key'] for n in find(json_tree(model), '_Window')['children']]
+	install_dbusmenu_app(session, window_menu(3), window)
+	emit_layout_updated(session)
+	pump(0.5)
+	assert [n['key'] for n in find(json_tree(model), '_Window')['children']] == [second]
+	model.activate(first)
+	model.appmenu.activate(first)
+	assert click_events(session) == []
+	model.activate(second)
+	assert click_events(session) == [3]
+
+
 def test_activate_sends_clicked_for_the_item_id(app):
 	session, model = app
 	key = find(json_tree(model), '_File', 'Recent', 'a.txt')['key']
@@ -315,7 +331,8 @@ def test_timed_out_click_is_not_sent_again(app, error):
 	assert ran == [4]
 	assert click_events(session) == [4]
 	assert [int(c[4][0]) for c in session.calls[before:] if c[3] == 'GetLayout'][0] == 0
-	assert model.appmenu.actions[find(json_tree(model), '_File', 'Word Wrap')['key']] == 40
+	model.activate(find(json_tree(model), '_File', 'Word Wrap')['key'])
+	assert click_events(session) == [4, 40]
 
 
 @pytest.mark.parametrize(('items', 'expected_clicks'), [

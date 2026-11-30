@@ -141,10 +141,11 @@ def test_labelled_section_is_followed():
 
 
 def test_submenu_and_keys(app):
-	_, model = app
+	session, model = app
 	recent = find(json_tree(model), '_File', 'Recent')
 	assert [c['label'] for c in recent['children']] == ['a.txt']
-	assert recent['children'][0]['key'] == '_File  »  Recent  »  a.txt'
+	model.activate(recent['children'][0]['key'])
+	assert [c[4][0] for c in session.calls_to('Activate')] == ['open']
 
 
 def test_enabled_state_from_describe(app):
@@ -350,6 +351,25 @@ def test_same_named_items_each_activate_their_own_target():
 	assert sent == [['/a/notes.txt'], ['/b/notes.txt']]
 
 
+def test_key_of_a_removed_item_never_moves_to_its_namesake():
+	# a popup left open keeps the rows it was built with
+	session, model = load({
+		(0, 0): [gtk_item(label='_Window', submenu=(1, 0))],
+		(1, 0): [
+			gtk_item(label='Untitled', action='app.show-doc', target='a'),
+			gtk_item(label='Untitled', action='app.show-doc', target='b'),
+		],
+	}, {'app.show-doc': gtk_describe(True)})
+	first, second = [n['key'] for n in find(json_tree(model), '_Window')['children']]
+	menus_changed(session, (1, 0, 0, 1, []))
+	pump()
+	assert [n['key'] for n in find(json_tree(model), '_Window')['children']] == [second]
+	model.activate(first)
+	assert session.calls_to('Activate') == []
+	model.activate(second)
+	assert [[str(v) for v in c[4][1]] for c in session.calls_to('Activate')] == [['b']]
+
+
 def test_starts_only_the_groups_the_menus_link_and_keeps_them(app):
 	# GMenuExporter reports changes only in groups somebody has started, and
 	# a Start for a group that does not exist yet makes a placeholder that a
@@ -368,7 +388,8 @@ def test_item_the_app_adds_reaches_the_tree(app):
 	pump()
 	view = find(json_tree(model), '_View')['children']
 	assert [n.get('label', '---') for n in view] == ['Show _Grid', 'Added _Later', '---', '_Small', '_Large']
-	assert view[1]['key'] == '_View  »  Added _Later'
+	model.activate(view[1]['key'])
+	assert [c[4][0] for c in session.calls_to('Activate')] == ['new']
 
 
 def test_a_new_submenu_is_started_and_read():
@@ -637,10 +658,9 @@ def test_app_menu_and_menubar_both_reach_the_tree():
 	}, APP_MENU_ACTIONS, props=GTK_APP_MENU_PROPS, app_menus=APP_MENU)
 	tree = json_tree(model)
 	assert [(n['label'], n.get('appMenu', False)) for n in tree] == [('_File', False), ('', True)]
-	assert find(tree, '_File', '_New')['key'] == '_File  »  _New'
+	assert {'_File  »  _New', '  »  _About Demo'} <= set(model.actions)
 	app_menu = tree[1]
 	assert [n.get('label', '---') for n in app_menu['children']] == ['_About Demo', '---', '_Quit']
-	assert app_menu['children'][0]['key'] == '  »  _About Demo'
 	assert model.top_level_menus == ['_File']
 
 	model.activate(app_menu['children'][0]['key'])
