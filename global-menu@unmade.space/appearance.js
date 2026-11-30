@@ -396,8 +396,8 @@ export class AppearanceManager {
 	_applyBlur(box, open, boxPointer) {
 		const s = this._settings;
 		const effects = this._bmsEffects();
-		const wanted = s.get_boolean('blur-popups') &&
-			typeof effects?.new_native_dynamic_gaussian_blur_effect === 'function';
+		const createBlur = this._bmsBlurFactory(effects);
+		const wanted = s.get_boolean('blur-popups') && createBlur !== null;
 
 		if (!wanted) {
 			this._removeBlur(box, boxPointer);
@@ -419,7 +419,7 @@ export class AppearanceManager {
 		if (!open)
 			return;
 
-		box._globalMenuBlur = effects.new_native_dynamic_gaussian_blur_effect({
+		box._globalMenuBlur = createBlur({
 			unscaled_radius: radius,
 			brightness,
 			corner_radius: cornerRadius,
@@ -511,7 +511,16 @@ export class AppearanceManager {
 	}
 
 	_bmsEffects() {
-		return global.blur_my_shell?._effects_manager ?? null;
+		return global.blur_my_shell?._effects_manager ??
+			global.blur_my_shell?.effects_manager ?? null;
+	}
+
+	_bmsBlurFactory(effects) {
+		if (typeof effects?.new_native_dynamic_gaussian_blur_effect === 'function')
+			return params => effects.new_native_dynamic_gaussian_blur_effect(params);
+		if (typeof effects?.new_dual_kawase_blur_effect === 'function')
+			return params => effects.new_dual_kawase_blur_effect(params);
+		return null;
 	}
 
 	// the theme can change after login so this is read on every open
@@ -532,10 +541,10 @@ export class AppearanceManager {
 		if (!box._globalMenuBlur)
 			return;
 		const effects = this._bmsEffects();
-		if (effects)
+		if (typeof effects?.remove === 'function')
 			effects.remove(box._globalMenuBlur);
 		else
-			box.remove_effect(box._globalMenuBlur);
+			box.remove_effect?.(box._globalMenuBlur);
 		box._globalMenuBlur = null;
 	}
 

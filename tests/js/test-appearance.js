@@ -40,7 +40,7 @@ export default {
 const decoder = new TextDecoder();
 const readSource = name => decoder.decode(GLib.file_get_contents(`${EXT_DIR}/${name}`)[1]);
 
-globalThis.gmTest = {scale: 1, workAreaHeight: 1000};
+globalThis.gmTest = {scale: 1, workAreaHeight: 1000, warnings: []};
 globalThis.global = {
     stage: Object.assign(fakeSignals(), {
         keyFocus: null,
@@ -56,16 +56,17 @@ globalThis.global = {
     get_pointer: () => [0, 0, globalThis.gmTest.mods ?? 0],
 };
 
-const {createManager, registerButton, onMenuOpened} = await importWithStubs('appearance.js', {
+const {createManager, registerButton, onMenuOpened, onSearchOpened, onSearchClosed} = await importWithStubs('appearance.js', {
     resources: {
         'resource:///org/gnome/shell/ui/main.js': MAIN_STUB,
         'resource:///gm-test/Clutter.js': CLUTTER_STUB,
         'resource:///gm-test/St.js': ST_STUB,
     },
     locals: {
-        'appearance.js': readSource('appearance.js')
-            .replace("'gi://Clutter'", "'resource:///gm-test/Clutter.js'")
-            .replace("'gi://St'", "'resource:///gm-test/St.js'"),
+        'appearance.js': `const console = {warn: (...args) => globalThis.gmTest.warnings.push(args.join(' '))};\n` +
+            readSource('appearance.js')
+                .replace("'gi://Clutter'", "'resource:///gm-test/Clutter.js'")
+                .replace("'gi://St'", "'resource:///gm-test/St.js'"),
     },
 });
 
@@ -245,11 +246,24 @@ function fakeButton({appName = false, rtl = false, firstItem = true, nodes = {}}
                 contains(actor) {
                     return actor === this || actor?.popup === this;
                 },
-                set_offscreen_redirect() {},
+                offscreenRedirect: undefined,
+                set_offscreen_redirect(mode) {
+                    this.offscreenRedirect = mode;
+                },
                 get_theme_node: () => nodes.actor ?? node(),
             },
             box: {
                 style: undefined,
+                effects: [],
+                add_effect(e) {
+                    this.effects.push(e);
+                    e._actor = this;
+                },
+                remove_effect(e) {
+                    this.effects = this.effects.filter(x => x !== e);
+                    if (e._actor === this)
+                        e._actor = null;
+                },
                 set_style(s) {
                     this.style = s;
                 },
@@ -260,6 +274,69 @@ function fakeButton({appName = false, rtl = false, firstItem = true, nodes = {}}
         },
     };
     return btn;
+}
+
+function fakeSearchBox() {
+    return {
+        style: undefined,
+        effects: [],
+        add_effect(e) {
+            this.effects.push(e);
+            e._actor = this;
+        },
+        remove_effect(e) {
+            this.effects = this.effects.filter(x => x !== e);
+            if (e._actor === this)
+                e._actor = null;
+        },
+        set_style(s) {
+            this.style = s;
+        },
+        get_stage: () => ({}),
+        get_theme_node: () => node({padding: 6, border: 1}),
+    };
+}
+
+function stubBmsNew() {
+    return {
+        _effects_manager: {
+            new_native_dynamic_gaussian_blur_effect(params) {
+                const effect = {
+                    ...params,
+                    _kind: 'gaussian',
+                    _actor: null,
+                    get_actor() {
+                        return this._actor;
+                    },
+                };
+                return effect;
+            },
+            remove(effect) {
+                effect.get_actor()?.remove_effect(effect);
+            },
+        },
+    };
+}
+
+function stubBmsOld() {
+    return {
+        _effects_manager: {
+            new_dual_kawase_blur_effect(params) {
+                const effect = {
+                    ...params,
+                    _kind: 'kawase',
+                    _actor: null,
+                    get_actor() {
+                        return this._actor;
+                    },
+                };
+                return effect;
+            },
+            remove(effect) {
+                effect.get_actor()?.remove_effect(effect);
+            },
+        },
+    };
 }
 
 function setup(values, btnParams) {
@@ -718,6 +795,131 @@ test('shortcut labels clear tracked keys and focus handlers on disable', () => {
     assert.equal(btn.menu.handlerCount(), 0);
     assert.equal(stage.handlerCount(), 0);
     assert.equal(globalThis.global.display.handlerCount(), 0);
+});
+
+test('blur attaches to menu popup with the new bms api', () => {
+    const orig = globalThis.global.blur_my_shell;
+    globalThis.global.blur_my_shell = stubBmsNew();
+    const {settings, manager, btn} = setup({
+        'blur-popups': true,
+        'popup-blur-sigma': 25,
+        'popup-blur-brightness': 0.85,
+        'popup-corner-radius': 14,
+    });
+    try {
+        btn.menu.isOpen = true;
+        onMenuOpened(btn);
+        assert.equal(btn.menu.box.effects.length, 1);
+        assert.equal(btn.menu.box.effects[0]._kind, 'gaussian');
+        assert.equal(btn.menu.box.effects[0].unscaled_radius, 50);
+        assert.equal(btn.menu.box.effects[0].brightness, 0.85);
+        assert.equal(btn.menu.box.effects[0].corner_radius, 14);
+        assert.equal(btn.menu.actor.offscreenRedirect, 1);
+
+        settings.set_int('popup-blur-sigma', 30);
+        assert.equal(btn.menu.box.effects[0].unscaled_radius, 60);
+
+        settings.values['blur-popups'] = false;
+        manager.applyAll();
+        assert.equal(btn.menu.box.effects.length, 0);
+        assert.equal(btn.menu.actor.offscreenRedirect, 0);
+    } finally {
+        manager.destroy();
+        globalThis.global.blur_my_shell = orig;
+    }
+});
+
+test('blur attaches to menu popup with the old bms api', () => {
+    const orig = globalThis.global.blur_my_shell;
+    globalThis.global.blur_my_shell = stubBmsOld();
+    const {settings, manager, btn} = setup({
+        'blur-popups': true,
+        'popup-blur-sigma': 20,
+        'popup-blur-brightness': 0.9,
+        'popup-corner-radius': 10,
+    });
+    try {
+        btn.menu.isOpen = true;
+        onMenuOpened(btn);
+        assert.equal(btn.menu.box.effects.length, 1);
+        assert.equal(btn.menu.box.effects[0]._kind, 'kawase');
+        assert.equal(btn.menu.box.effects[0].unscaled_radius, 40);
+        assert.equal(btn.menu.box.effects[0].brightness, 0.9);
+        assert.equal(btn.menu.box.effects[0].corner_radius, 10);
+        assert.equal(btn.menu.actor.offscreenRedirect, 1);
+
+        settings.set_int('popup-blur-sigma', 22);
+        assert.equal(btn.menu.box.effects[0].unscaled_radius, 44);
+
+        settings.values['blur-popups'] = false;
+        manager.applyAll();
+        assert.equal(btn.menu.box.effects.length, 0);
+        assert.equal(btn.menu.actor.offscreenRedirect, 0);
+    } finally {
+        manager.destroy();
+        globalThis.global.blur_my_shell = orig;
+    }
+});
+
+test('blur attaches to search popup with both old and new apis', () => {
+    const orig = globalThis.global.blur_my_shell;
+    const settings = fakeSettings({
+        'blur-popups': true,
+        'popup-blur-sigma': 15,
+        'popup-blur-brightness': 1.0,
+        'popup-corner-radius': 12,
+    });
+    const manager = createManager(settings);
+    const box = fakeSearchBox();
+    try {
+        globalThis.global.blur_my_shell = stubBmsNew();
+        onSearchOpened(box, '');
+        assert.equal(box.effects.length, 1);
+        assert.equal(box.effects[0]._kind, 'gaussian');
+        assert.equal(box.effects[0].unscaled_radius, 30);
+        onSearchClosed(box);
+        assert.equal(box.effects.length, 0);
+
+        globalThis.global.blur_my_shell = stubBmsOld();
+        onSearchOpened(box, '');
+        assert.equal(box.effects.length, 1);
+        assert.equal(box.effects[0]._kind, 'kawase');
+        assert.equal(box.effects[0].unscaled_radius, 30);
+        onSearchClosed(box);
+        assert.equal(box.effects.length, 0);
+    } finally {
+        manager.destroy();
+        globalThis.global.blur_my_shell = orig;
+    }
+});
+
+test('blur with neither api does nothing and logs nothing', () => {
+    const orig = globalThis.global.blur_my_shell;
+    globalThis.gmTest.warnings = [];
+
+    const {manager, btn} = setup({
+        'blur-popups': true,
+        'popup-blur-sigma': 20,
+    });
+    const searchBox = fakeSearchBox();
+
+    try {
+        globalThis.global.blur_my_shell = {_effects_manager: {}};
+        btn.menu.isOpen = true;
+        onMenuOpened(btn);
+        onSearchOpened(searchBox, '');
+        assert.equal(btn.menu.box.effects.length, 0);
+        assert.equal(searchBox.effects.length, 0);
+        assert.equal(globalThis.gmTest.warnings.length, 0);
+
+        globalThis.global.blur_my_shell = null;
+        manager.applyBlur(btn);
+        assert.equal(btn.menu.box.effects.length, 0);
+        assert.equal(globalThis.gmTest.warnings.length, 0);
+    } finally {
+        manager.destroy();
+        globalThis.global.blur_my_shell = orig;
+    }
 });
 
 await run();
