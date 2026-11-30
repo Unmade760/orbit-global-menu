@@ -464,6 +464,18 @@ test('the popup colour follows the theme when it changes between opens', () => {
     manager.destroy();
 });
 
+test('at opacity 0 the popup background writes alpha 0.00', () => {
+    const {manager, btn} = setup({'popup-opacity': 0});
+    const box = btn.menu.box;
+    box.get_theme_node = () => ({
+        ...node({padding: 6, border: 1}),
+        get_background_color: () => /background-color/.test(box.style ?? '') ? {red: 1, green: 2, blue: 3} : {red: 40, green: 40, blue: 40},
+    });
+    onMenuOpened(btn);
+    assert.ok(box.style.includes('rgba(40, 40, 40, 0.00)'), box.style);
+    manager.destroy();
+});
+
 test('an empty menu gets no shift', () => {
     const {manager, btn} = setup({}, {firstItem: false});
     onMenuOpened(btn);
@@ -510,6 +522,18 @@ test('app-name-width is an integer with natural sizing as the schema default', (
     const xml = readSource('schemas/org.gnome.shell.extensions.global-menu.gschema.xml');
     const key = /<key type="i" name="app-name-width">\s*<range min="0" max="240"\/>\s*<default>(\d+)<\/default>/.exec(xml);
     assert.equal(key?.[1], '0');
+});
+
+test('popup-opacity allows down to 0 in the schema', () => {
+    const xml = readSource('schemas/org.gnome.shell.extensions.global-menu.gschema.xml');
+    const key = /<key type="i" name="popup-opacity">\s*<range min="(\d+)" max="100"\/>/.exec(xml);
+    assert.equal(key?.[1], '0');
+});
+
+test('popup-opacity spin row lower bound is 0 in appearance page', () => {
+    const src = readSource('prefsPages/appearancePage.js');
+    const match = /key:\s*'popup-opacity',\s*lower:\s*(\d+)/.exec(src);
+    assert.equal(match?.[1], '0');
 });
 
 // An accel label inside a menu item, as menuBarButton.js adds it

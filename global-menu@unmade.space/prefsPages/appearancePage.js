@@ -140,7 +140,7 @@ export class AppearancePage {
 		group.add(this._spinRow({
 			title: _('Background opacity'),
 			subtitle: _('Lower is more translucent. Blur is invisible at 100%.'),
-			key: 'popup-opacity', lower: 20, upper: 100, step: 5,
+			key: 'popup-opacity', lower: 0, upper: 100, step: 5,
 		}));
 		group.add(this._spinRow({
 			title: _('Corner radius'),
