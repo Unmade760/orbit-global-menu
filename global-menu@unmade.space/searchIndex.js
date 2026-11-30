@@ -1,5 +1,6 @@
 import GLib from 'gi://GLib';
 
+import {parseAccelerator} from './accelerator.js';
 import {stripMnemonic} from './menuLabels.js';
 
 export const MAX_RESULTS = 50;
@@ -9,17 +10,51 @@ const PREFIX = 800;
 const ACRONYM = 650;
 const SUBSTRING = 500;
 const SUBSEQUENCE = 300;
-const TYPO = 200;
-const SYNONYM = 100;
-const USAGE_BONUS = 150;
+const TYPO = 460;
+const SYNONYM = 490;
+const LABEL_TYPO = 600;
+const KNOWN_TYPO = 240;
+const SEGMENT_PENALTY = 150;
+const STEM = 720;
+const ADJACENT = 30;
+const PATH_CONTEXT = 15;
+const PREFIX_BONUS = 25;
+const USAGE_BONUS = 12;
 const USAGE_LIMIT = 200;
-const STRONG = 2;
-const SYNONYM_TIER = 1;
-const WEAK = 0;
 const LARGE_GAP = 2;
+const MIN_COVERAGE = 0.56;
+const PATH_WEIGHT = 0.54;
+const MISSING_PENALTY = 120;
+const UNKNOWN_WEIGHT = 0.40;
+const GENERIC_WEIGHT = 0.25;
+
+const FILLER = new Set([
+	'a', 'an', 'and', 'as', 'at', 'can', 'could', 'for', 'from', 'how', 'i', 'in', 'into',
+	'it', 'me', 'my', 'of', 'on', 'please', 'the', 'this', 'to', 'with', 'would', 'you',
+]);
+const COMMON = new Set([
+	'activate', 'add', 'apply', 'change', 'create', 'current', 'disable', 'display', 'edit', 'enable',
+	'file', 'go', 'hide', 'insert', 'jump', 'look', 'make', 'new', 'open', 'put', 'show', 'start',
+	'switch', 'toggle', 'turn', 'use', 'view',
+]);
+const GENERIC = new Set([
+	'action', 'app', 'application', 'button', 'check', 'document', 'feature', 'item', 'menu', 'mode', 'option',
+	'page', 'program', 'stuff', 'thing',
+]);
 
 const SYNONYM_GROUPS = [
-	['preferences', 'settings', 'options'],
+	['preferences', 'settings', 'options', 'configure', 'configuration'],
+	['keyboard shortcuts', 'keybindings', 'key bindings', 'hotkeys'],
+	['extensions', 'add ons', 'addons', 'plugins', 'plug ins'],
+	['private', 'incognito', 'private browsing'],
+	['spelling', 'spell check', 'spellcheck'],
+	['reload', 'refresh'],
+	['folder', 'directory'],
+	['terminal', 'console'],
+	['bookmark', 'favourite', 'favorite'],
+	['screenshot', 'screen capture'],
+	['speak', 'read aloud'],
+	['actual size', 'reset zoom', 'normal size', 'original size'],
 	['quit', 'exit'],
 	['delete', 'remove'],
 	['find', 'search'],
@@ -45,6 +80,13 @@ for (const group of SYNONYM_GROUPS) {
 		SYNONYMS.set(term, alts);
 	}
 }
+
+const PHRASES = [...SYNONYMS.keys()].filter(term => term.includes(' ')).map(phrase => ({
+	words: phrase.split(' '),
+	compact: phrase.replaceAll(' ', ''),
+	alts: [...SYNONYMS.get(phrase)].sort((a, b) => b.length - a.length).map(term => ` ${term}`),
+	padded: ` ${phrase}`,
+}));
 
 const MARKS = /\p{M}/gu;
 const MARK = /^\p{M}$/u;
@@ -118,7 +160,9 @@ function field(text) {
 		offset += segment.length + 1;
 		return part;
 	}) : null;
-	return {...normalized, words, segments, offset: 0};
+	const segmentWords = segments?.flatMap(segment => segment.words)
+		.filter(part => !words.some(({word, start}) => start === part.start && word === part.word));
+	return {...normalized, words, segments, segmentWords, offset: 0, padded: ` ${normalized.text} `};
 }
 
 const span = (start, length) => Array.from({length}, (_v, i) => start + i);
@@ -163,7 +207,7 @@ function matchAcronym(token, words) {
 	if (!walk(0, 0, 0))
 		return null;
 	const skipped = last - first + 1 - wordsUsed;
-	return {score: ACRONYM - 10 * skipped + (first === 0 ? 20 : 0), positions};
+	return {score: ACRONYM - 10 * skipped + (first === 0 ? 20 : 0), positions, mixed: positions.length > wordsUsed};
 }
 
 // tighten the match window then reward word starts and runs
@@ -208,7 +252,7 @@ function matchSubsequence(token, text, offset) {
 		previous = i;
 		t++;
 	}
-	return {score: Math.max(TYPO + 1, Math.min(SUBSTRING - 1, score)), positions, weak};
+	return {score: weak ? score / 2 : score, positions, coverage: weak ? 0.2 : 0.65};
 }
 
 function oneEdit(a, b) {
@@ -248,18 +292,21 @@ function distance(a, b) {
 	return rows[a.length + 1][b.length + 1];
 }
 
-function matchTypo(words, {chars, max, distances}) {
+function matchTypo(words, {chars, max, distances}, score) {
 	let best = null;
 	for (const {word, start} of words) {
 		if (word.includes('_'))
 			continue;
 		let d = distances.get(word);
 		if (d === undefined) {
-			d = typoDistance(chars, ASTRAL.test(word) ? [...word] : word, max);
+			const letters = ASTRAL.test(word) ? [...word] : word;
+			d = typoDistance(chars, letters, max);
+			if (d > max && word.length >= 5 && word.endsWith('s') && !word.endsWith('ss'))
+				d = typoDistance(chars, letters.slice(0, -1), max);
 			distances.set(word, d);
 		}
-		if (d <= max && (!best || TYPO - 20 * d > best.score)) {
-			best = {score: TYPO - 20 * d, positions: span(start, word.length)};
+		if (d <= max && (!best || score - 20 * d > best.score)) {
+			best = {score: score - 20 * d, positions: span(start, word.length)};
 			if (d === 1)
 				break;
 		}
@@ -277,6 +324,11 @@ function typoDistance(a, b, max) {
 		if (max === 1)
 			return 2;
 	}
+	let absent = 0;
+	for (let i = 0; i < a.length; i++) {
+		if (!b.includes(a[i]) && ++absent > max)
+			return max + 1;
+	}
 	return distance(a, b);
 }
 
@@ -291,138 +343,295 @@ function matchLoose(token, {text, words, offset}) {
 		: matchSubsequence(token, text, offset);
 }
 
-function matchField(token, target, typoCache) {
+function matchWords({token, earlier, literalOnly}, words, penalty) {
 	let best = null;
-	target.words.forEach(({word, start}, index) => {
-		if (!word.startsWith(token))
-			return;
-		const score = (word.length === token.length
-			? EXACT : PREFIX + Math.round(50 * token.length / word.length)) + (index === 0 ? 20 : 0);
+	for (const {word, start} of words) {
+		if (literalOnly ? word !== token : !word.startsWith(token))
+			continue;
+		const score = (word.length === token.length ? EXACT : PREFIX + PREFIX_BONUS - (earlier ? 30 : 0)) +
+			(start === 0 ? 20 : 0) - penalty;
 		if (!best || score > best.score)
 			best = {score, positions: span(start, token.length)};
-	});
-	if (best)
-		return best;
+	}
+	return best;
+}
+
+function matchField(unit, target, inLabel) {
+	const {token} = unit;
+	let direct = matchWords(unit, target.words, 0);
+	if (target.segmentWords) {
+		const segment = matchWords(unit, target.segmentWords, SEGMENT_PENALTY);
+		if (segment && (!direct || segment.score > direct.score))
+			direct = segment;
+	}
+	// a label word that the query word extends such as spell for spelling
+	if (!direct && unit.stems) {
+		const hit = target.words.find(({word}) => unit.stems.has(word));
+		direct = hit ? {score: STEM, positions: span(hit.start, hit.word.length)} : null;
+	}
+	if (direct)
+		return direct;
+	if (!unit.informative)
+		return inLabel ? matchSynonym(unit.alts, target, SYNONYM) : null;
+
 	if (token.length === 1 || token.includes('_')) {
 		const at = target.text.indexOf(token);
 		return at >= 0 ? {score: SUBSTRING, positions: span(at, token.length)} : null;
 	}
+
+	let loose;
 	if (target.segments) {
 		for (const segment of target.segments) {
 			const hit = matchLoose(token, segment);
-			if (hit && (!best || hit.score > best.score))
-				best = hit;
+			if (hit && (!loose || hit.score > loose.score))
+				loose = hit;
 		}
 	} else {
-		best = matchLoose(token, target);
+		loose = matchLoose(token, target);
 	}
-	if (best && best.weak === undefined)
-		return best;
-	return (typoCache ? matchTypo(target.words, typoCache) : null) ?? best;
+	// a synonym reached by a typed prefix beats initials that mix prefixes
+	if (loose?.mixed && unit.prefixSynonym && token.length >= 4)
+		loose = {...loose, score: Math.min(loose.score, SYNONYM - 20)};
+	if (loose && loose.coverage === undefined && loose.score >= SYNONYM)
+		return loose;
+	const synonym = matchSynonym(unit.alts, target, SYNONYM);
+	if (synonym || (loose && loose.coverage === undefined))
+		return synonym ?? loose;
+	if (!inLabel)
+		return loose;
+	const typo = unit.typo && matchTypo(target.words, unit.typo, unit.typoScore);
+	return typo ?? matchSynonym(unit.compounds, target, unit.typoScore - 20) ??
+		matchSynonym(unit.approximateAlts, target, TYPO - 45) ?? loose;
 }
 
-function matchToken(token, entry, {pathCache, typoCache}) {
-	const label = matchField(token, entry.labelField, typoCache);
-	if (label && !label.weak)
+function matchToken(entry, unit) {
+	const {paths} = unit;
+	const label = matchField(unit, entry.labelField, true);
+	if (label?.score >= PATH_WEIGHT * (EXACT + 20))
 		return label;
-	let path = pathCache.get(entry.pathField);
+	let path = paths.get(entry.pathField);
 	if (path === undefined) {
-		const hit = matchField(token, entry.pathField, null);
-		path = hit ? {score: hit.score / 2, weak: hit.weak} : null;
-		pathCache.set(entry.pathField, path);
+		const hit = matchField(unit, entry.pathField, false);
+		path = hit ? {score: hit.score * PATH_WEIGHT, coverage: hit.coverage} : null;
+		paths.set(entry.pathField, path);
 	}
-	return label && (!path || path.weak) ? label : path;
+	// label hits are fresh objects while path hits are cached
+	if (label && path && label.score >= path.score)
+		label.score += PATH_CONTEXT;
+	return label && (!path || label.score >= path.score) ? label : path;
 }
 
-function matchSynonym(alts, target) {
-	const padded = ` ${target.text} `;
+// alts start with a space and match whole words with an optional plural s
+function matchSynonym(alts, target, score) {
+	const {padded} = target;
 	for (const alt of alts) {
-		const at = padded.indexOf(` ${alt} `);
-		if (at >= 0)
-			return span(at, alt.length);
+		for (let at = padded.indexOf(alt); at >= 0; at = padded.indexOf(alt, at + 1)) {
+			const end = at + alt.length;
+			if (padded[end] === ' ' || (padded[end] === 's' && padded[end + 1] === ' '))
+				return {score, positions: span(at, alt.length - 1)};
+		}
 	}
 	return null;
 }
 
 function synonymsOf(term) {
-	const alts = new Set(SYNONYMS.get(term) ?? []);
-	if (term.length >= 3 && !term.includes(' ')) {
+	const alts = new Set();
+	let prefix = false;
+	for (const stem of term.length >= 4 && term.endsWith('s') ? [term, term.slice(0, -1)] : [term]) {
+		if (SYNONYMS.has(stem))
+			[stem, ...SYNONYMS.get(stem)].forEach(other => alts.add(other));
+		if (stem.length < 3 || stem.includes(' '))
+			continue;
 		for (const [key, others] of SYNONYMS) {
-			if (key !== term && !key.includes(' ') && key.startsWith(term))
+			if (key !== stem && !key.includes(' ') && key.startsWith(stem)) {
 				[key, ...others].forEach(other => alts.add(other));
+				prefix = true;
+			}
 		}
 	}
 	alts.delete(term);
-	return [...alts];
+	return {alts: [...alts], prefix};
 }
 
-function parseQuery(query) {
-	const tokens = normalize(query).text.split(' ').filter(Boolean);
-	const units = [];
-	const remaining = [...tokens];
-	for (const term of SYNONYMS.keys()) {
-		if (!term.includes(' '))
-			continue;
-		const [a, b] = term.split(' ');
-		if (!remaining.includes(a) || !remaining.includes(b))
-			continue;
-		units.push({tokens: [a, b], alts: synonymsOf(term)});
-		remaining.splice(remaining.indexOf(a), 1);
-		remaining.splice(remaining.indexOf(b), 1);
-	}
-	for (const token of remaining)
-		units.push({tokens: [token], alts: synonymsOf(token)});
-	return {text: tokens.join(' '), tokens, units};
+const inVocabulary = (index, term) => index.frequencies.has(term) || index.pathWords.has(term);
+
+// label words and synonyms present anywhere make a typo reading unlikely
+function isKnown(token, alts, index) {
+	return Boolean(index) && (index.frequencies.has(token) ||
+		alts.some(term => term.split(' ').every(word => inVocabulary(index, word))));
 }
 
-function evaluate(entry, query, caches) {
-	let score = 0;
-	let tokens = 0;
-	let inLabel = 0;
-	let tier = STRONG;
-	const positions = [];
-	for (const unit of query.units) {
-		let unitScore = 0;
-		let unitLabel = 0;
-		let unitWeak = false;
-		const unitPositions = [];
-		const direct = unit.tokens.every(token => {
-			const hit = matchToken(token, entry, caches.get(token));
-			if (!hit)
-				return false;
-			unitScore += hit.score;
-			unitWeak ||= Boolean(hit.weak);
-			if (hit.positions) {
-				unitLabel++;
-				unitPositions.push(...hit.positions);
-			}
-			return true;
-		});
-		const alt = (!direct || unitWeak) && unit.alts.length > 0 ? matchSynonym(unit.alts, entry.labelField) : null;
-		if (alt) {
-			score += SYNONYM;
-			tier = Math.min(tier, SYNONYM_TIER);
-			inLabel += unit.tokens.length;
-			positions.push(...alt);
-		} else if (direct) {
-			score += unitScore;
-			inLabel += unitLabel;
-			positions.push(...unitPositions);
-			if (unitWeak)
-				tier = WEAK;
-		} else {
-			return null;
+function tokenWeight(token, known, index, fillerWeight) {
+	const frequency = (index?.frequencies.get(token) ?? 0) / (index?.size || 1);
+	const importance = 1 - 0.18 * Math.sqrt(frequency);
+	if (fillerWeight)
+		return importance * fillerWeight;
+	return index && !known ? UNKNOWN_WEIGHT : importance;
+}
+
+function parseQuery(query, index) {
+	const text = normalize(query).text;
+	const words = text ? text.split(' ') : [];
+	const tokens = [...new Set(words)];
+	const single = tokens.length === 1;
+	const lastWord = words.at(-1);
+	const phraseAlts = new Map();
+	for (const {words: [a, b], alts} of PHRASES) {
+		if (tokens.includes(a) && tokens.includes(b) && !phraseAlts.has(a) && !phraseAlts.has(b)) {
+			phraseAlts.set(a, alts);
+			phraseAlts.set(b, alts);
 		}
-		tokens += unit.tokens.length;
+	}
+	const units = tokens.map(token => {
+		const chars = ASTRAL.test(token) ? [...token] : token;
+		const max = chars.length >= 8 ? 2 : 1;
+		const typo = chars.length >= 4 ? {chars, max, distances: new Map()} : null;
+		const {alts, prefix: prefixSynonym} = synonymsOf(token);
+		const known = isKnown(token, alts, index);
+		const compounds = [];
+		const approximateAlts = new Set();
+		if (typo) {
+			for (const {compact, padded} of PHRASES) {
+				if (compact === token || typoDistance(chars, compact, max) <= max)
+					compounds.push(padded);
+			}
+			if (!alts.length && !index?.frequencies.has(token)) {
+				for (const [term, others] of SYNONYMS) {
+					if (!term.includes(' ') && typoDistance(chars, term, max) <= max)
+						others.forEach(alt => approximateAlts.add(` ${alt}`));
+				}
+			}
+		}
+		const paired = phraseAlts.get(token);
+		const grammatical = FILLER.has(token);
+		const earlier = token !== lastWord;
+		const fillerWeight = paired || single ? 0 : (grammatical && 0.10) || (COMMON.has(token) && 0.14) || 0;
+		const weight = paired || single ? 1
+			: tokenWeight(token, known || index?.pathWords.has(token), index, fillerWeight);
+		const stems = new Set(token.endsWith('s') ? [token.slice(0, -1)] : []);
+		for (let length = Math.max(4, token.length - 3); length < token.length; length++)
+			stems.add(token.slice(0, length));
+		return {
+			token, typo, compounds, approximateAlts, paired, earlier, prefixSynonym,
+			stems: stems.size && !fillerWeight ? stems : null,
+			// generic words score when they match but cost little when they do not
+			slack: !paired && !single && GENERIC.has(token) ? GENERIC_WEIGHT : 1,
+			order: words.indexOf(token),
+			literalOnly: Boolean(fillerWeight && grammatical && earlier),
+			alts: alts.map(term => ` ${term}`),
+			// a typo of a word this app already uses would hide a real match
+			typoScore: known ? KNOWN_TYPO : (single && !alts.length && LABEL_TYPO) || TYPO,
+			weight,
+			informative: !fillerWeight,
+			paths: new Map(),
+		};
+	});
+	let remaining = 0;
+	const hasContent = units.some(unit => unit.informative);
+	units.sort((a, b) => b.weight - a.weight);
+	for (let i = units.length - 1; i >= 0; i--) {
+		const unit = units[i];
+		unit.remaining = remaining;
+		unit.evidence = unit.informative || !hasContent ? unit.weight * unit.slack : 0;
+		remaining += unit.evidence;
 	}
 	return {
-		entry,
-		score,
-		positions,
-		tier,
-		exact: entry.labelField.text === query.text,
-		labelClass: (inLabel > 0 ? 1 : 0) + (inLabel === tokens ? 1 : 0),
+		text, units,
+		weight: units.reduce((sum, unit) => sum + unit.weight, 0),
+		minimum: MIN_COVERAGE * remaining,
 	};
+}
+
+function evaluate(entry, query) {
+	const {units, minimum} = query;
+	let score = 0;
+	let matched = 0;
+	let missing = false;
+	const highlights = [];
+	const placed = [];
+	for (const unit of units) {
+		const {weight, evidence, remaining, paired, informative, slack} = unit;
+		let hit = matchToken(entry, unit);
+		if (paired && !(hit?.score >= SYNONYM)) {
+			const path = matchSynonym(paired, entry.pathField, SYNONYM * PATH_WEIGHT);
+			hit = matchSynonym(paired, entry.labelField, SYNONYM) ??
+				(path && (!hit || path.score > hit.score) ? {score: path.score} : hit);
+		}
+		if (!hit) {
+			score -= MISSING_PENALTY * weight * slack;
+			missing ||= informative;
+		} else {
+			score += hit.score * weight;
+			matched += (units.length === 1 ? 1 : hit.coverage ?? 1) * evidence;
+			if (hit.positions) {
+				highlights.push(hit.positions);
+				if (units.length > 1)
+					placed.push({order: unit.order, positions: hit.positions});
+			}
+		}
+		if (matched + remaining < minimum)
+			return null;
+	}
+	if (missing && !highlights.length)
+		return null;
+	return {
+		entry, highlights, exact: entry.labelField.text === query.text,
+		score: score / query.weight + ADJACENT * adjacentPairs(entry.labelField.words, placed),
+	};
+}
+
+// query words matched in order on neighbouring label words
+function adjacentPairs(words, placed) {
+	if (placed.length < 2)
+		return 0;
+	const wordAt = pos => words.findIndex(({word, start}) => pos >= start && pos < start + word.length);
+	placed.sort((a, b) => a.order - b.order);
+	let pairs = 0;
+	for (let i = 1; i < placed.length; i++) {
+		const end = wordAt(Math.max(...placed[i - 1].positions));
+		pairs += Number(end >= 0 && wordAt(Math.min(...placed[i].positions)) === end + 1);
+	}
+	return pairs;
+}
+
+const MODIFIER = /^(?:<(ctrl|control|primary|shift|alt|super|cmd)>|(ctrl|control|primary|shift|alt|super|cmd)\b|\^)/;
+const LEAD_WORDS = /^(?:(?:press|hit|type|key|keys|shortcut|hotkey)\s+)+/;
+
+const KEY_ALIASES = new Map([['esc', 'escape'], ['enter', 'return']]);
+
+// only a query that is wholly a chord sequence or a modifier set is a shortcut
+function shortcutWords(query) {
+	let rest = query.trim().toLowerCase().replace(LEAD_WORDS, '');
+	if (!MODIFIER.test(rest))
+		return null;
+	rest = rest.replace(/\bpage\s+(up|down)\b/g, 'page_$1');
+	const chords = [];
+	while (rest) {
+		let mods = '';
+		let match;
+		while ((match = MODIFIER.exec(rest))) {
+			const mod = match[1] ?? match[2] ?? 'ctrl';
+			mods += `<${mod === 'cmd' ? 'super' : mod}>`;
+			rest = rest.slice(match[0].length).trimStart().replace(/^\+\s*(?=\S)/, '');
+		}
+		const [key] = rest.split(/\s/, 1);
+		if (!key) {
+			const parsed = !chords.length && parseAccelerator(`${mods}space`);
+			return parsed ? {modifiers: parsed[0].modifiers, single: mods.split('>').length === 2} : null;
+		}
+		chords.push(mods + (KEY_ALIASES.get(key) ?? key));
+		rest = rest.slice(key.length).trimStart();
+	}
+	const key = shortcutKey(parseAccelerator(chords.join(' ')));
+	// cmd means super here but people coming from a mac mean ctrl
+	const fallback = /\bcmd\b/.test(query.toLowerCase()) &&
+		shortcutKey(parseAccelerator(chords.join(' ').replaceAll('<super>', '<ctrl>')));
+	return key ? {key, fallback} : null;
+}
+
+function shortcutKey(chords) {
+	return chords?.map(({modifiers, keyval}) =>
+		[...modifiers].sort((a, b) => a - b).concat(keyval).join('+')).join(' ') ?? null;
 }
 
 function toRanges(target, positions) {
@@ -441,16 +650,18 @@ function toRanges(target, positions) {
 	return ranges;
 }
 
+const compareEntries = (a, b) =>
+	(a.label.length - b.label.length) || (a.path.length - b.path.length) || (a.order - b.order);
+
 const compareHits = (a, b) =>
-	(b.exact - a.exact) ||
-	(b.tier - a.tier) ||
-	(b.labelClass - a.labelClass) ||
-	(b.score - a.score) ||
-	(a.entry.label.length - b.entry.label.length) ||
-	(a.entry.order - b.entry.order);
+	(b.exact - a.exact) || (b.score - a.score) || compareEntries(a.entry, b.entry);
+
+const indexStats = new WeakMap();
 
 export function buildIndex(menus) {
 	const entries = [];
+	const frequencies = new Map();
+	const pathWords = new Set();
 	const walk = (specs, path, pathField) => {
 		for (const spec of specs ?? []) {
 			if (spec.separator || spec.enabled === false)
@@ -458,8 +669,14 @@ export function buildIndex(menus) {
 			const label = (spec.mnemonic ? stripMnemonic(spec.label) : spec.label ?? '').trim();
 			if (spec.submenu || spec.children) {
 				const childPath = label ? [...path, label] : path;
-				walk(spec.children, childPath, label ? field(childPath.join(' ')) : pathField);
+				const childField = label ? field(childPath.join(' ')) : pathField;
+				for (const {word} of childField.words)
+					pathWords.add(word);
+				walk(spec.children, childPath, childField);
 			} else if (label && spec.action !== false && typeof spec.onActivate === 'function') {
+				const labelField = field(label);
+				for (const word of new Set(labelField.words.map(part => part.word)))
+					frequencies.set(word, (frequencies.get(word) ?? 0) + 1);
 				entries.push({
 					label,
 					path,
@@ -467,38 +684,53 @@ export function buildIndex(menus) {
 					onActivate: spec.onActivate,
 					id: JSON.stringify([path, label, spec.key, spec.accel, spec.searchAction]),
 					order: entries.length,
-					labelField: field(label),
+					labelField,
 					pathField,
+					shortcutKey: shortcutKey(parseAccelerator(spec.accel)),
 				});
 			}
 		}
 	};
 	walk(menus, [], field(''));
+	indexStats.set(entries, {size: entries.length, frequencies, pathWords});
 	return entries;
 }
 
+function searchShortcut(entries, {key, modifiers, fallback}, limit) {
+	if (fallback && !entries.some(entry => entry.shortcutKey === key))
+		key = fallback;
+	const matches = entries.filter(entry => {
+		if (key)
+			return entry.shortcutKey === key;
+		const firstChord = entry.shortcutKey?.split(' ', 1)[0];
+		return firstChord && modifiers.every(mod => firstChord.includes(`${mod}+`));
+	});
+	return matches.sort(compareEntries).slice(0, limit).map(entry => ({...entry, ranges: []}));
+}
+
 export function search(entries, query, limit = MAX_RESULTS, usage = null) {
-	const parsed = parseQuery(query);
-	if (parsed.tokens.length === 0)
+	const shortcut = shortcutWords(query ?? '');
+	if (shortcut && !shortcut.single)
+		return searchShortcut(entries, shortcut, limit);
+	const parsed = parseQuery(query, indexStats.get(entries));
+	if (parsed.units.length === 0)
 		return [];
-	const caches = new Map(parsed.tokens.map(token => {
-		const chars = ASTRAL.test(token) ? [...token] : token;
-		const typoCache = chars.length >= 4 ? {chars, max: chars.length >= 8 ? 2 : 1, distances: new Map()} : null;
-		return [token, {pathCache: new Map(), typoCache}];
-	}));
 	const hits = [];
 	for (const entry of entries) {
-		const hit = evaluate(entry, parsed, caches);
+		const hit = evaluate(entry, parsed);
 		if (!hit)
 			continue;
-		if (usage)
-			hit.score += USAGE_BONUS * Math.min(usage(entry), 3);
+		if (usage && hit.score >= ACRONYM)
+			hit.score += USAGE_BONUS * Math.min(3, Math.max(0, usage(entry) || 0));
 		hits.push(hit);
 	}
 	hits.sort(compareHits);
+	// a lone modifier word lists its shortcuts unless a label word starts with it
+	if (shortcut && !(hits[0]?.score >= PREFIX))
+		return searchShortcut(entries, shortcut, limit);
 	return hits.slice(0, limit).map(hit => ({
 		...hit.entry,
-		ranges: toRanges(hit.entry.labelField, hit.positions),
+		ranges: toRanges(hit.entry.labelField, hit.highlights.flat()),
 	}));
 }
 

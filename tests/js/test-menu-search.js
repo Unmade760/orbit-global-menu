@@ -1,6 +1,7 @@
 import GLib from 'gi://GLib';
 
 import {test, run, assert} from './lib/testlib.js';
+import {labelPath, mappingSpecs} from './lib/search-fixtures.js';
 import {EXT_DIR, importWithStubs} from './lib/stubbed.js';
 
 const {buildIndex, search, MAX_RESULTS, UsageHistory} = await import(`file://${EXT_DIR}/searchIndex.js`);
@@ -32,6 +33,118 @@ const MENUS = [
 ];
 
 const labels = results => results.map(e => e.label);
+
+test('open new tab ranks the Firefox New Tab command first', () => {
+    const [result] = search(buildIndex(mappingSpecs('firefox')), 'open new tab');
+    assert.equal(result && labelPath(result), 'File > New Tab');
+});
+
+test('conversational words can be skipped and filler alone never qualifies', () => {
+    const entries = buildIndex(mappingSpecs('firefox'));
+    for (const [query, expect] of [
+        ['create new window', 'File > New Window'],
+        ['show downloads', 'Tools > Downloads'],
+        ['make it full screen', 'View > Full Screen'],
+    ]) {
+        const [result] = search(entries, query);
+        assert.equal(result && labelPath(result), expect);
+    }
+    assert.deepEqual(search(entries, 'open the quasar'), []);
+    assert.deepEqual(search(entries, 'screenshot quasar nebula galaxy'), []);
+});
+
+test('matching rarer label words contributes more to ranking', () => {
+    const top = common => {
+        const entries = buildIndex([
+            {label: 'Alpha Anchor', onActivate: act},
+            {label: 'Bravo Anchor', onActivate: act},
+            ...Array.from({length: 20}, (_v, i) => ({label: `${common} Item ${i}`, onActivate: act})),
+        ]);
+        return search(entries, 'open alpha bravo anchor')[0].label;
+    };
+    assert.equal(top('Alpha'), 'Bravo Anchor');
+    assert.equal(top('Bravo'), 'Alpha Anchor');
+});
+
+test('Firefox path words work in either order and prefixes highlight typed characters', () => {
+    const entries = buildIndex(mappingSpecs('firefox'));
+    for (const [query, expect] of [
+        ['file new tab', 'File > New Tab'],
+        ['tab new file', 'File > New Tab'],
+        ['view zoom in', 'View > Zoom > Zoom In'],
+        ['npw', 'File > New Private Window'],
+    ]) {
+        assert.equal(labelPath(search(entries, query)[0]), expect);
+    }
+    const [partial] = search(entries, 'new ta');
+    assert.equal(labelPath(partial), 'File > New Tab');
+    assert.deepEqual(partial.ranges, [[0, 3], [4, 6]]);
+    assert.equal(search(buildIndex(mappingSpecs('text-editor')), 'pref')[0].label, 'Preferences');
+});
+
+test('typos work with split words and other exact or synonymous terms', () => {
+    const firefox = buildIndex(mappingSpecs('firefox'));
+    assert.equal(search(firefox, 'fulscreen')[0].label, 'Full Screen');
+    assert.equal(search(firefox, 'bokmark')[0].label, 'Bookmarks');
+    assert.equal(search(firefox, 'prefrences')[0].label, 'Settings');
+    assert.equal(search(buildIndex(mappingSpecs('text-editor')), 'prefrences')[0].label, 'Preferences');
+    const entries = buildIndex([
+        {label: 'Setings Profil', onActivate: act},
+        {label: 'Preferences Profile', onActivate: act},
+        {label: 'Settings Profile', onActivate: act},
+    ]);
+    assert.deepEqual(labels(search(entries, 'settings profile')),
+        ['Settings Profile', 'Preferences Profile', 'Setings Profil']);
+    assert.equal(search(entries, 'preferences profils')[0].label, 'Preferences Profile');
+});
+
+test('common synonyms work in both directions', () => {
+    for (const [a, b] of [['settings', 'preferences'], ['options', 'settings'], ['quit', 'exit'],
+        ['find', 'search'], ['delete', 'remove']]) {
+        for (const [label, query] of [[a, b], [b, a]])
+            assert.equal(search(buildIndex([{label, onActivate: act}]), query)[0]?.label, label);
+    }
+});
+
+test('shortcut lookup uses the key and modifier set from the mapping', () => {
+    const entries = buildIndex(mappingSpecs('firefox'));
+    for (const query of ['ctrl t', 'ctrl+t', '^t', 'CONTROL + T', 'press control t']) {
+        const results = search(entries, query);
+        assert.deepEqual(results.map(labelPath), ['File > New Tab']);
+        assert.deepEqual(results[0].ranges, []);
+    }
+    assert.equal(search(entries, 'shift ctrl+p')[0].label, 'New Private Window');
+    assert.equal(search(entries, 'ctrl + +')[0].label, 'Zoom In');
+    assert.equal(search(entries, 'alt left')[0].label, 'Back');
+    assert.ok(search(entries, 'shift ctrl').some(entry => entry.label === 'New Private Window'));
+    assert.deepEqual(search(entries, 'ctrl f12'), []);
+    const chords = buildIndex([
+        {label: 'Overview', accel: '<Super>space', onActivate: act},
+        {label: 'Open Keybindings', accel: '<Ctrl>k <Ctrl>s', onActivate: act},
+    ]);
+    assert.equal(search(chords, 'cmd+space')[0].label, 'Overview');
+    assert.equal(search(chords, 'ctrl+k ctrl+s')[0].label, 'Open Keybindings');
+});
+
+test('CJK substrings highlight within decoded mnemonic labels', () => {
+    const entries = buildIndex([{label: '選択範囲をコピー(_C)…', mnemonic: true, onActivate: act}]);
+    const [result] = search(entries, '範囲');
+    assert.equal(result.label, '選択範囲をコピー…');
+    assert.deepEqual(result.ranges, [[2, 4]]);
+});
+
+test('ties prefer shorter labels and then shallower paths before stable order', () => {
+    const entries = buildIndex([
+        {label: 'Root', children: [{label: 'Sub', children: [{label: 'Copy X', onActivate: act}]}]},
+        {label: 'Copy Long', onActivate: act},
+        {label: 'Copy Y', onActivate: act},
+        {label: 'Copy Z', onActivate: act},
+    ]);
+    assert.deepEqual(labels(search(entries, 'copy')), ['Copy Y', 'Copy Z', 'Copy X', 'Copy Long']);
+    assert.equal(search(entries, 'copy', undefined, entry => entry.label === 'Copy Z' ? 1 : 0)[0].label, 'Copy Z');
+    const tabs = buildIndex([{label: 'Tab Export', onActivate: act}, {label: 'Tablet', onActivate: act}]);
+    assert.equal(search(tabs, 'tab', undefined, entry => entry.label === 'Tablet' ? 1000 : 0)[0].label, 'Tab Export');
+});
 
 test('flattening keeps only enabled leaf items with an activation', () => {
     const entries = buildIndex(MENUS);
