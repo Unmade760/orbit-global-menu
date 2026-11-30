@@ -8,6 +8,7 @@ exporter reached through the AppMenu registrar.
 
 import dbus
 import pytest
+from gi.repository import Gio, GLib
 
 from fakes import DBUSMENU_BUS, DBUSMENU_PATH, FakeSession, FakeWindow, dm, install_dbusmenu_app, pump
 
@@ -278,3 +279,107 @@ def test_every_call_to_the_app_has_a_timeout(app):
 	assert refused
 	assert {c[3] for c in session.calls} >= {'GetMenuForWindow', 'GetLayout', 'AboutToShow', 'Event'}
 	assert session.untimed_calls(CLIENT_TIMEOUT) == []
+
+
+def click_events(session):
+	return [int(c[4][0]) for c in session.calls_to('Event') if c[4][1] == 'clicked']
+
+
+def file_layout(*items):
+	return dm(0, SUB, [dm(1, {'label': '_File', **SUB}, items)])
+
+
+@pytest.mark.parametrize('error', [
+	dbus.exceptions.DBusException('slow', name='org.freedesktop.DBus.Error.NoReply'),
+	dbus.exceptions.DBusException('slow', name='org.freedesktop.DBus.Error.Timeout'),
+	dbus.exceptions.DBusException('slow', name='org.freedesktop.DBus.Error.TimedOut'),
+	dbus.exceptions.DBusException('interrupted', name='org.example.OperationCancelled'),
+	dbus.exceptions.DBusException('The call timed out', name='org.freedesktop.DBus.Error.Failed'),
+	GLib.Error.new_literal(Gio.io_error_quark(), 'slow', Gio.IOErrorEnum.TIMED_OUT),
+	GLib.Error.new_literal(Gio.io_error_quark(), 'interrupted', Gio.IOErrorEnum.CANCELLED),
+], ids=['no-reply', 'timeout', 'timed-out', 'dbus-cancelled', 'wrapped-timeout', 'gio-timeout', 'gio-cancelled'])
+def test_timed_out_click_is_not_sent_again(app, error):
+	# the app may still run a click whose reply timed out so a resend toggles twice
+	session, model = app
+	ran = []
+
+	def slow(item_id, kind, *rest):
+		if kind == 'clicked':
+			ran.append(int(item_id))
+			if len(ran) == 1:
+				install_dbusmenu_app(session, file_layout(dm(40, {'label': 'Word Wrap'})), model.window)
+				raise error
+	session.on(DBUSMENU_BUS, DBUSMENU_PATH, 'com.canonical.dbusmenu', 'Event', slow)
+	before = len(session.calls)
+	model.activate(find(json_tree(model), '_File', 'Word Wrap')['key'])
+	assert ran == [4]
+	assert click_events(session) == [4]
+	assert [int(c[4][0]) for c in session.calls[before:] if c[3] == 'GetLayout'][0] == 0
+	assert model.appmenu.actions[find(json_tree(model), '_File', 'Word Wrap')['key']] == 40
+
+
+@pytest.mark.parametrize(('items', 'expected_clicks'), [
+	([dm(40, {'label': 'Word Wrap'})], [4, 40]),
+	([dm(4, {'label': 'Word Wrap'})], [4]),
+	([dm(4, {'label': 'Other'}), dm(40, {'label': 'Word Wrap'})], [4, 40]),
+	([dm(40, {'label': 'Other'})], [4]),
+	([dm(40, {'label': 'Word Wrap'}), dm(41, {'label': 'Word Wrap'})], [4]),
+], ids=['new-id', 'same-id', 'reused-id', 'missing-item', 'ambiguous-path'])
+def test_refused_click_checks_the_refreshed_layout(app, items, expected_clicks):
+	session, model = app
+	accepted = []
+
+	def stale(item_id, kind, *rest):
+		if kind == 'clicked':
+			install_dbusmenu_app(session, file_layout(*items), model.window)
+			session.on(DBUSMENU_BUS, DBUSMENU_PATH, 'com.canonical.dbusmenu', 'Event', accept)
+			raise dbus.exceptions.DBusException('click failed', name='org.freedesktop.DBus.Error.Failed')
+
+	def accept(item_id, kind, *rest):
+		if kind == 'clicked':
+			assert any(i == item_id and props['label'] == 'Word Wrap' for i, props, _ in items)
+			accepted.append(int(item_id))
+
+	session.on(DBUSMENU_BUS, DBUSMENU_PATH, 'com.canonical.dbusmenu', 'Event', stale)
+	before = len(session.calls)
+	model.activate(find(json_tree(model), '_File', 'Word Wrap')['key'])
+	assert click_events(session) == expected_clicks
+	assert accepted == expected_clicks[1:]
+	assert session.calls[before + 1][3] == 'GetLayout'
+	assert int(session.calls[before + 1][4][0]) == 0
+
+
+def test_refused_click_uses_the_current_parent_label(app):
+	session, model = app
+	model.appmenu.on_actions_changed([(1, {'label': '_Actions'})], [])
+	refreshed = dm(0, SUB, [
+		dm(1, {'label': '_Actions', **SUB}, [dm(40, {'label': 'Word Wrap'})]),
+		dm(11, {'label': '_File', **SUB}, [dm(41, {'label': 'Word Wrap'})]),
+	])
+
+	def stale(item_id, kind, *rest):
+		if kind == 'clicked':
+			install_dbusmenu_app(session, refreshed, model.window)
+			raise dbus.exceptions.DBusException('unknown id', name='org.freedesktop.DBus.Error.InvalidArgs')
+
+	session.on(DBUSMENU_BUS, DBUSMENU_PATH, 'com.canonical.dbusmenu', 'Event', stale)
+	model.activate(find(json_tree(model), '_Actions', 'Word Wrap')['key'])
+	assert click_events(session) == [4, 40]
+
+
+def test_submenu_read_timeout_still_closes_the_submenu():
+	session = FakeSession()
+	window = FakeWindow({})
+	install_dbusmenu_app(session, LAYOUT, window)
+	serve = session.handlers[(DBUSMENU_BUS, DBUSMENU_PATH, 'com.canonical.dbusmenu', 'GetLayout')]
+
+	def stall_on_file(parent, depth, props):
+		if int(parent) == 1:
+			raise dbus.exceptions.DBusException('stalled', name='org.freedesktop.DBus.Error.NoReply')
+		return serve(parent, depth, props)
+	session.on(DBUSMENU_BUS, DBUSMENU_PATH, 'com.canonical.dbusmenu', 'GetLayout', stall_on_file)
+	model = MenuModel(session, window)
+	model._update_menus()
+	events = [(int(c[4][0]), str(c[4][1])) for c in session.calls_to('Event')]
+	assert events.index((1, 'opened')) < events.index((1, 'closed'))
+	assert json_tree(model) == []

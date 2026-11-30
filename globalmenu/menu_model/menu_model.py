@@ -332,20 +332,48 @@ class DbusAppMenu(object):
 		action = self.actions[selection]
 		try:
 			self.interface.Event(action, 'clicked', 0, 0, timeout=CLIENT_TIMEOUT)
-		except Exception:
-			self.retry_activate(selection)
+		except Exception as error:
+			self.retry_activate(action, error)
 
-	def retry_activate(self, selection):
-		self.actions = {}
-		self.accels = {}
-		self.tree = Tree()
+	def retry_activate(self, action, error):
+		path = self._label_path(action) if self.tree.contains(action) else None
+		previous = self._actions_at_path(path)
+		self.clear()
+		self.get_results()
+
+		if previous != [action] or not self._can_retry_click(error):
+			return
+		matches = self._actions_at_path(path)
+		if len(matches) != 1 or matches[0] == action:
+			return
 		try:
-			results = self.interface.GetLayout(0, -1, dbus.Array(signature="s"), timeout=CLIENT_TIMEOUT)
-			self.collect_entries(results[1], [])
-			action = self.actions[selection]
-			self.interface.Event(action, 'clicked', 0, 0, timeout=CLIENT_TIMEOUT)
-		except dbus.exceptions.DBusException:
+			self.interface.Event(matches[0], 'clicked', 0, 0, timeout=CLIENT_TIMEOUT)
+		except Exception:
 			self.clear()
+
+	def _actions_at_path(self, path):
+		items = (node.data for node in self.tree.all_nodes_itr())
+		return [
+			item.action for item in items
+			if not item.separator and self.actions.get(item.text) == item.action and self._label_path(item.action) == path
+		]
+
+	def _label_path(self, action):
+		return tuple(
+			self.tree[item_id].data.label for item_id in self.tree.rsearch(action)
+			if item_id != self.tree.root
+		)
+
+	@staticmethod
+	def _can_retry_click(error):
+		if not isinstance(error, dbus.exceptions.DBusException) or not error.get_dbus_name():
+			return False
+		details = f'{error.get_dbus_name()} {error.get_dbus_message()}'
+		words = ''.join(char for char in details.lower() if char.isalnum())
+		return not any(term in words for term in (
+			'timeout', 'timedout', 'timingout', 'noreply', 'withoutreply',
+			'didnotreceiveareply', 'replynotreceived', 'noresponse', 'cancel', 'deadlineexceeded',
+		))
 
 	def clear(self):
 		self.actions = {}
@@ -401,14 +429,16 @@ class DbusAppMenu(object):
 				self.interface.AboutToShow(item_id, timeout=CLIENT_TIMEOUT)
 			except Exception:
 				pass
-			self.interface.Event(item_id, 'opened', 'not used', dbus.UInt32(time.time()), timeout=CLIENT_TIMEOUT)
-			item = self.interface.GetLayout(item_id, -1, dbus.Array(signature="s"), timeout=CLIENT_TIMEOUT)[1]
 			try:
-				# qt apps stay in menu open state and stop taking keys
-				# unless the menu is closed again
-				self.interface.Event(item_id, 'closed', 'not used', dbus.UInt32(time.time()), timeout=CLIENT_TIMEOUT)
-			except Exception:
-				pass
+				self.interface.Event(item_id, 'opened', 'not used', dbus.UInt32(time.time()), timeout=CLIENT_TIMEOUT)
+				item = self.interface.GetLayout(item_id, -1, dbus.Array(signature="s"), timeout=CLIENT_TIMEOUT)[1]
+			finally:
+				try:
+					# qt apps stay in menu open state and stop taking keys
+					# unless the menu is closed again
+					self.interface.Event(item_id, 'closed', 'not used', dbus.UInt32(time.time()), timeout=CLIENT_TIMEOUT)
+				except Exception:
+					pass
 
 		if bool(menu_item.label) and menu_item.label != 'Root' and menu_item.label != 'DBusMenuRoot':
 			menu_path = labels + [menu_item.label]
