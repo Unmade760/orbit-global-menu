@@ -3,6 +3,9 @@ import GLib from 'gi://GLib';
 import {test, run, assert} from './lib/testlib.js';
 import {EXT_DIR, importWithStubs} from './lib/stubbed.js';
 
+// keep the default usage file out of the real cache
+const CACHE = GLib.dir_make_tmp('gm-cache-XXXXXX');
+
 class Signals {
     handlers = new Map();
 
@@ -17,6 +20,7 @@ class Signals {
 }
 
 const state = globalThis.gmSearchPopup = {
+    Signals,
     monitor: {index: 0, x: 100, y: 210, width: 480, height: 320},
     stage: {is_grabbed: false},
     events: [],
@@ -47,7 +51,7 @@ const KEYS = {
 
 const {MenuSearch, createManager} = await importWithStubs('menuSearch.js', {
     locals: {
-        'menuSearch.js': `${stubGi('menuSearch.js')}
+        'menuSearch.js': `${stubGi('menuSearch.js').replace('GLib.get_user_cache_dir()', JSON.stringify(CACHE))}
 export {createManager} from './appearance.js';`,
         'appearance.js': stubGi('appearance.js'),
     },
@@ -209,7 +213,14 @@ export function pushModal() {
     state.stage.is_grabbed = true;
     state.events.push('push');
     state.duringPush?.();
-    state.grab = {is_revoked: () => false};
+    const grab = new state.Signals();
+    grab.connect = (signal, handler) => {
+        grab.connectObject(signal, handler, signal);
+        return signal;
+    };
+    grab.disconnect = signal => grab.disconnectObject(signal);
+    grab.is_revoked = () => false;
+    state.grab = grab;
     if (!state.noSeatState)
         state.grab.get_seat_state = () => state.seatState;
     return state.grab;
@@ -245,10 +256,15 @@ function openPopup(options = {}, menus = MENUS) {
     state.eases = [];
     state.seatState = 3;
     state.stage.is_grabbed = false;
-    const popup = new MenuSearch(() => menus, 42, {getApp: () => ({id: 'editor', name: 'Editor'}), ...options});
+    const popup = new MenuSearch(() => menus, 42, {getApp: () => ({id: 'editor', name: 'Editor'}), usageFile: null, ...options});
     popup.open();
     return popup;
 }
+
+const wait = ms => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+    resolve();
+    return GLib.SOURCE_REMOVE;
+}));
 
 const press = (popup, symbol, mods) => popup._entry.emit('key-press-event', key(symbol, mods));
 const type = (popup, text) => popup._entry.set_text(text);
@@ -386,6 +402,36 @@ test('empty, no-hit and recent states', () => {
     type(empty, 'save');
     assert.equal(hint(empty), 'No matching menu items');
     empty.destroy();
+});
+
+test('recent commands come back after a restart through the usage file in the user cache', async () => {
+    const path = `${GLib.dir_make_tmp('gm-usage-XXXXXX')}/search-usage.json`;
+    const popup = openPopup({usageFile: path});
+    await wait(30);
+    type(popup, 'save');
+    press(popup, KEYS.KEY_Down);
+    assert.ok(!GLib.file_test(path, GLib.FileTest.EXISTS), 'typing writes nothing');
+    press(popup, KEYS.KEY_Return);
+    assert.equal(state.events.at(-1), 'save as');
+    assert.ok(!GLib.file_test(path, GLib.FileTest.EXISTS), 'an activation waits for the debounce');
+    popup.destroy();
+    await wait(50);
+    assert.ok(GLib.file_test(path, GLib.FileTest.EXISTS), 'disable saves');
+
+    const options = {getApp: () => ({id: 'editor', name: 'Editor'}), usageFile: path};
+    const restarted = new MenuSearch(() => MENUS, 42, options);
+    await wait(50);
+    state.seatState = 3;
+    restarted.open();
+    assert.deepEqual(restarted._results.map(r => r.label), ['Save As…']);
+    restarted.destroy();
+
+    const other = new MenuSearch(() => MENUS, 42, {...options, getApp: () => ({id: 'viewer', name: 'Viewer'})});
+    await wait(50);
+    other.open();
+    assert.deepEqual(other._results, [], 'usage stays with its app');
+    other.destroy();
+    assert.equal(new MenuSearch(() => [], 42)._store._file.get_path(), `${CACHE}/global-menu/search-usage.json`);
 });
 
 test('a refused activation leaves the command out of recent items', () => {
@@ -673,11 +719,6 @@ test('blur my shell going away removes the blur from an open search', () => {
     }
 });
 
-const wait = ms => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
-    resolve();
-    return GLib.SOURCE_REMOVE;
-}));
-
 test('the field sits a fifth down the work area and stays put while results change', () => {
     state.workArea = {x: 120, y: 250, width: 400, height: 250};
     try {
@@ -883,6 +924,46 @@ test('with animations on the chosen row flashes, keys wait, then the popup close
         assert.ok(!state.events.includes('export'), 'a close during the flash runs nothing');
         again.destroy();
     } finally {
+        delete state.animations;
+    }
+});
+
+test('a grab revoked during the flash closes the popup and runs nothing', async () => {
+    state.animations = true;
+    try {
+        const popup = openPopup();
+        type(popup, 'png');
+        press(popup, KEYS.KEY_Return);
+        assert.ok(popup.isOpen);
+        state.grab.is_revoked = () => true;
+        await wait(150);
+        assert.equal(popup.isOpen, false);
+        assert.equal(popup._flashId, 0);
+        assert.ok(state.events.includes('pop'));
+        assert.ok(!state.events.includes('export'));
+        popup.destroy();
+    } finally {
+        delete state.animations;
+    }
+});
+
+test('a grab revoked and restored during the flash cancels the activation', async () => {
+    state.animations = true;
+    const popup = openPopup();
+    try {
+        type(popup, 'png');
+        press(popup, KEYS.KEY_Return);
+        const {grab} = state;
+        grab.is_revoked = () => true;
+        grab.emit('notify::revoked');
+        grab.is_revoked = () => false;
+        grab.emit('notify::revoked');
+        await wait(150);
+        assert.equal(popup.isOpen, false);
+        assert.ok(!state.events.includes('export'));
+        assert.equal(grab.handlers.size, 0);
+    } finally {
+        popup.destroy();
         delete state.animations;
     }
 });

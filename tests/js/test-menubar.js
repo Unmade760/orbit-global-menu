@@ -337,7 +337,9 @@ const {default: ExtensionWithSearch} = await importWithStubs('extension.js', {
     locals: {
         ...extensionStubs.locals,
         'appearance.js': APPEARANCE_STUB + '\nexport function onSearchOpened() {}\nexport function onSearchClosed() {}',
-        'menuSearch.js': readSource('menuSearch.js').replace(/'gi:\/\/(Clutter|Shell|St)'/g, "'resource:///gm-test/$1.js'"),
+        // each enable gets an empty cache so saved search usage never leaks between sessions
+        'menuSearch.js': readSource('menuSearch.js').replace(/'gi:\/\/(Clutter|Shell|St)'/g, "'resource:///gm-test/$1.js'")
+            .replace('GLib.get_user_cache_dir()', "GLib.dir_make_tmp('gm-cache-XXXXXX')"),
     },
     resources: {
         ...extensionStubs.resources,

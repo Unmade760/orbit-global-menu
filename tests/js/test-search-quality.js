@@ -77,6 +77,24 @@ test('generic and unknown words weigh little and stems of label words match', ()
     assert.deepEqual(search(leaves(['Blur', 'Ripple']), 'blur ripple'), []);
 });
 
+test('exact label words and truncated stems still match', () => {
+    const kate = buildIndex(mappingSpecs('kate'));
+    assert.equal(top(kate, 'spelling'), 'Tools > Spelling > Spelling…');
+    assert.equal(top(leaves(['Zoom Tool', 'Rotate Tool']), 'zoomi'), 'Zoom Tool');
+    assert.equal(top(leaves(['Save', 'Close']), 'saved'), 'Save');
+});
+
+test('inflected words can match a label stem regardless of language', () => {
+    assert.equal(top(leaves(['Ajouter', 'Supprimer']), 'ajouterais'), 'Ajouter');
+});
+
+test('the in order bonus does not lift a long label over a short one with the same words', () => {
+    const kate = buildIndex(mappingSpecs('kate'));
+    assert.equal(top(kate, 'vertical split view'), 'View > Split View > Split Vertical');
+    assert.equal(top(kate, 'vertical split'), 'View > Split View > Split Vertical');
+    assert.equal(top(kate, 'new vertical split'), 'View > Split View > Move Document to New Vertical Split');
+});
+
 test('software synonym groups work in both directions and stay below direct label hits', () => {
     const groups = [
         ['Settings', 'Preferences', 'Options', 'Configure', 'Configuration'],

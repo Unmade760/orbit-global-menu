@@ -1,3 +1,4 @@
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 import {parseAccelerator} from './accelerator.js';
@@ -20,7 +21,10 @@ const ADJACENT = 30;
 const PATH_CONTEXT = 15;
 const PREFIX_BONUS = 25;
 const USAGE_BONUS = 12;
+const USAGE_BONUS_LIMIT = 3;
 const USAGE_LIMIT = 200;
+const USAGE_SAVE_DELAY = 5000;
+const USAGE_MAX_BYTES = 1024 * 1024;
 const LARGE_GAP = 2;
 const MIN_COVERAGE = 0.56;
 const PATH_WEIGHT = 0.54;
@@ -576,12 +580,13 @@ function evaluate(entry, query) {
 		return null;
 	return {
 		entry, highlights, exact: entry.labelField.text === query.text,
-		score: score / query.weight + ADJACENT * adjacentPairs(entry.labelField.words, placed),
+		score: score / query.weight + adjacency(entry.labelField.words, placed),
 	};
 }
 
 // query words matched in order on neighbouring label words
-function adjacentPairs(words, placed) {
+// shrunk by each label word left unmatched so a long label gains less
+function adjacency(words, placed) {
 	if (placed.length < 2)
 		return 0;
 	const wordAt = pos => words.findIndex(({word, start}) => pos >= start && pos < start + word.length);
@@ -591,7 +596,8 @@ function adjacentPairs(words, placed) {
 		const end = wordAt(Math.max(...placed[i - 1].positions));
 		pairs += Number(end >= 0 && wordAt(Math.min(...placed[i].positions)) === end + 1);
 	}
-	return pairs;
+	const touched = new Set(placed.flatMap(({positions}) => positions.map(wordAt)).filter(at => at >= 0));
+	return ADJACENT * pairs / Math.max(1, words.length - touched.size);
 }
 
 const MODIFIER = /^(?:<(ctrl|control|primary|shift|alt|super|cmd)>|(ctrl|control|primary|shift|alt|super|cmd)\b|\^)/;
@@ -658,6 +664,18 @@ const compareHits = (a, b) =>
 
 const indexStats = new WeakMap();
 
+function usageAction(spec, shortcut) {
+	if (spec.searchAction)
+		return ['action', spec.searchAction];
+	if (typeof spec.action === 'string')
+		return ['action', [spec.action, spec.target]];
+	if (typeof spec.key === 'string' && spec.key.startsWith('\x1f')) {
+		const separator = spec.key.indexOf('\x1f', 1);
+		return separator < 0 ? ['dbus', spec.key.slice(1)] : ['gtk', spec.key.slice(separator + 1)];
+	}
+	return shortcut ? ['shortcut', shortcut] : null;
+}
+
 export function buildIndex(menus) {
 	const entries = [];
 	const frequencies = new Map();
@@ -675,6 +693,7 @@ export function buildIndex(menus) {
 				walk(spec.children, childPath, childField);
 			} else if (label && spec.action !== false && typeof spec.onActivate === 'function') {
 				const labelField = field(label);
+				const shortcut = shortcutKey(parseAccelerator(spec.accel));
 				for (const word of new Set(labelField.words.map(part => part.word)))
 					frequencies.set(word, (frequencies.get(word) ?? 0) + 1);
 				entries.push({
@@ -686,7 +705,8 @@ export function buildIndex(menus) {
 					order: entries.length,
 					labelField,
 					pathField,
-					shortcutKey: shortcutKey(parseAccelerator(spec.accel)),
+					shortcutKey: shortcut,
+					usageAction: usageAction(spec, shortcut),
 				});
 			}
 		}
@@ -721,7 +741,7 @@ export function search(entries, query, limit = MAX_RESULTS, usage = null) {
 		if (!hit)
 			continue;
 		if (usage && hit.score >= ACRONYM)
-			hit.score += USAGE_BONUS * Math.min(3, Math.max(0, usage(entry) || 0));
+			hit.score += USAGE_BONUS * Math.min(USAGE_BONUS_LIMIT, Math.max(0, usage(entry) || 0));
 		hits.push(hit);
 	}
 	hits.sort(compareHits);
@@ -734,7 +754,20 @@ export function search(entries, query, limit = MAX_RESULTS, usage = null) {
 	}));
 }
 
-const usageKey = (appId, entry) => `${appId ?? ''}\u0000${entry.id}`;
+const usageKey = (appId, entry) => JSON.stringify(entry.usageAction
+	? [appId ?? '', entry.path, entry.label, entry.usageAction] : [appId ?? '', entry.path, entry.label]);
+
+function mergeUsageRows(saved, current, limit) {
+	const merged = new Map();
+	const valid = Array.isArray(saved) ? saved.filter(row => Array.isArray(row) &&
+		typeof row[0] === 'string' && Number.isSafeInteger(row[1]) && row[1] > 0) : [];
+	for (const [key, count] of [...valid, ...current]) {
+		const total = Math.min(Number.MAX_SAFE_INTEGER, count + (merged.get(key) ?? 0));
+		merged.delete(key);
+		merged.set(key, total);
+	}
+	return [...merged].slice(-limit);
+}
 
 export class UsageHistory {
 	constructor(limit = USAGE_LIMIT) {
@@ -744,11 +777,20 @@ export class UsageHistory {
 
 	record(appId, entry) {
 		const key = usageKey(appId, entry);
-		const count = (this._counts.get(key) ?? 0) + 1;
+		const count = Math.min(Number.MAX_SAFE_INTEGER, (this._counts.get(key) ?? 0) + 1);
 		this._counts.delete(key);
 		this._counts.set(key, count);
 		if (this._counts.size > this._limit)
 			this._counts.delete(this._counts.keys().next().value);
+	}
+
+	toJSON() {
+		return [...this._counts];
+	}
+
+	// saved rows go under anything recorded before the load finished
+	restore(rows) {
+		this._counts = new Map(mergeUsageRows(rows, this._counts, this._limit));
 	}
 
 	count(appId, entry) {
@@ -770,5 +812,171 @@ export class UsageHistory {
 
 	clear() {
 		this._counts.clear();
+	}
+}
+
+const isError = (e, code) => e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, code);
+
+function logUsageError(what, e) {
+	if (!isError(e, Gio.IOErrorEnum.CANCELLED))
+		console.warn(`[global-menu] could not ${what} search usage: ${e.message}`);
+}
+
+function usageIO(object, method, ...args) {
+	const finish = method === 'replace_contents_bytes' ? 'replace_contents_finish' : `${method}_finish`;
+	return new Promise((resolve, reject) => {
+		object[`${method}_async`](...args, (_object, result) => {
+			try {
+				resolve(object[finish](result));
+			} catch (e) {
+				reject(e);
+			}
+		});
+	});
+}
+
+async function readUsage(file, cancellable) {
+	const priority = GLib.PRIORITY_LOW;
+	try {
+		const info = await usageIO(file, 'query_info', 'standard::size,standard::type',
+			Gio.FileQueryInfoFlags.NONE, priority, cancellable);
+		if (info.get_file_type() !== Gio.FileType.REGULAR || info.get_size() > USAGE_MAX_BYTES)
+			return null;
+		const stream = await usageIO(file, 'read', priority, cancellable);
+		const buffer = Gio.BufferedInputStream.new_sized(stream, USAGE_MAX_BYTES + 1);
+		try {
+			// eslint-disable-next-line no-await-in-loop
+			while (await usageIO(buffer, 'fill', -1, priority, cancellable)) {
+				if (buffer.get_available() > USAGE_MAX_BYTES)
+					return null;
+			}
+			return JSON.parse(new TextDecoder().decode(buffer.peek_buffer())).usage;
+		} finally {
+			await usageIO(buffer, 'close', priority, null);
+		}
+	} catch (e) {
+		if (!isError(e, Gio.IOErrorEnum.NOT_FOUND))
+			logUsageError('read', e);
+		return null;
+	}
+}
+
+async function makeUsageDirectory(dir, cancellable) {
+	const make = () => usageIO(dir, 'make_directory', GLib.PRIORITY_LOW, cancellable).catch(e => {
+		if (!isError(e, Gio.IOErrorEnum.EXISTS))
+			throw e;
+	});
+	try {
+		await make();
+	} catch (e) {
+		const parent = dir.get_parent();
+		if (!parent || !isError(e, Gio.IOErrorEnum.NOT_FOUND))
+			throw e;
+		await makeUsageDirectory(parent, cancellable);
+		await make();
+	}
+}
+
+let pendingUsageWrites = Promise.resolve();
+
+function queueUsageRead(file, reader) {
+	return pendingUsageWrites.then(() => reader.cancellable.is_cancelled() ? null : readUsage(file, reader.cancellable)).then(rows => {
+		const onLoaded = reader.onLoaded;
+		reader.onLoaded = null;
+		if (!onLoaded)
+			return rows;
+		onLoaded(rows);
+		return null;
+	});
+}
+
+// a write owns its snapshot and never needs the store again
+function queueUsageWrite(file, job, load = null) {
+	pendingUsageWrites = pendingUsageWrites.then(async () => {
+		try {
+			if (!job.rows)
+				return;
+			if (load)
+				job.rows = mergeUsageRows(await load, job.rows, USAGE_LIMIT);
+			await makeUsageDirectory(file.get_parent(), job.cancellable ?? null);
+			if (!job.rows)
+				return;
+			const bytes = new GLib.Bytes(new TextEncoder().encode(JSON.stringify({version: 1, usage: job.rows})));
+			job.rows = null;
+			await usageIO(file, 'replace_contents_bytes', bytes, null, false, Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+		} finally {
+			job.rows = null;
+		}
+	}).catch(e => logUsageError('save', e));
+}
+
+export class UsageStore {
+	constructor(path, usage, delay = USAGE_SAVE_DELAY) {
+		this._file = Gio.File.new_for_path(path);
+		this._usage = usage;
+		this._delay = delay;
+		this._reader = {cancellable: new Gio.Cancellable(), onLoaded: null};
+		this._load = null;
+		this._loaded = false;
+		this._destroyed = false;
+		this._dirty = false;
+		this._saveId = 0;
+		this._queued = null;
+	}
+
+	load() {
+		if (this._load || this._destroyed)
+			return this._load;
+		this._reader.onLoaded = rows => {
+			this._usage.restore(rows);
+			this._loaded = true;
+			if (this._dirty)
+				this.schedule();
+		};
+		this._load = queueUsageRead(this._file, this._reader);
+		return this._load;
+	}
+
+	schedule() {
+		if (this._destroyed)
+			return;
+		this._dirty = true;
+		if (!this._loaded)
+			return;
+		if (this._saveId)
+			GLib.source_remove(this._saveId);
+		this._saveId = GLib.timeout_add(GLib.PRIORITY_LOW, this._delay, () => {
+			this._saveId = 0;
+			this._dirty = false;
+			const rows = this._usage.toJSON();
+			if (this._queued?.rows) {
+				this._queued.rows = rows;
+			} else {
+				this._queued = {rows, cancellable: new Gio.Cancellable()};
+				queueUsageWrite(this._file, this._queued);
+			}
+			return GLib.SOURCE_REMOVE;
+		});
+	}
+
+	destroy() {
+		if (this._destroyed)
+			return;
+		this._destroyed = true;
+		if (this._saveId)
+			GLib.source_remove(this._saveId);
+		this._saveId = 0;
+		this._reader.onLoaded = null;
+		const flush = this._dirty || this._queued?.rows;
+		if (this._queued) {
+			this._queued.rows = null;
+			this._queued.cancellable.cancel();
+		}
+		if (!flush) {
+			this._reader.cancellable.cancel();
+			return;
+		}
+		const load = this._loaded ? null : this._load ?? queueUsageRead(this._file, this._reader);
+		queueUsageWrite(this._file, {rows: this._usage.toJSON()}, load);
 	}
 }

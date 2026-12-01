@@ -8,7 +8,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {acceleratorLabel} from './accelerator.js';
 import * as Appearance from './appearance.js';
-import {buildIndex, search, UsageHistory} from './searchIndex.js';
+import {buildIndex, search, UsageHistory, UsageStore} from './searchIndex.js';
 import {_} from './i18n.js';
 
 const PATH_SEPARATOR = ' \u203a ';
@@ -45,7 +45,10 @@ function markup(text, ranges) {
 }
 
 export class MenuSearch {
-	constructor(getMenus, bindingAction, {getApp = null, isLoading = null, requestMenus = null, getMenuRevision = null} = {}) {
+	constructor(getMenus, bindingAction, {
+		getApp = null, isLoading = null, requestMenus = null, getMenuRevision = null,
+		usageFile = GLib.build_filenamev([GLib.get_user_cache_dir(), 'global-menu', 'search-usage.json']),
+	} = {}) {
 		this._getMenus = getMenus;
 		this._bindingAction = bindingAction;
 		this._getApp = getApp;
@@ -53,6 +56,8 @@ export class MenuSearch {
 		this._requestMenus = requestMenus;
 		this._getMenuRevision = getMenuRevision;
 		this._usage = new UsageHistory();
+		this._store = usageFile ? new UsageStore(usageFile, this._usage) : null;
+		this._store?.load();
 		this._app = null;
 		this._backdrop = null;
 		this._box = null;
@@ -63,6 +68,7 @@ export class MenuSearch {
 		this._closing = null;
 		this._activationId = 0;
 		this._flashId = 0;
+		this._flashGrabId = 0;
 		this._allocatedHeight = null;
 		this._shownIds = new Set();
 		this._hint = null;
@@ -310,6 +316,8 @@ export class MenuSearch {
 		this.close(false);
 		if (!this._opening)
 			this._finishClose?.();
+		this._store?.destroy();
+		this._store = null;
 		this._usage.clear();
 		this._getMenus = null;
 		this._getApp = null;
@@ -530,7 +538,8 @@ export class MenuSearch {
 
 	_activate(index) {
 		const result = this._results[index];
-		if (!result || !this._grab || this._grab.is_revoked() || this._flashId)
+		const grab = this._grab;
+		if (!result || !grab || grab.is_revoked() || this._flashId)
 			return;
 		const activation = {result, focus: this._focus, appId: this._app?.id ?? null, revision: this._getMenuRevision?.()};
 		const button = this._buttons[index];
@@ -546,10 +555,16 @@ export class MenuSearch {
 			if (!button.pressed)
 				button.add_style_pseudo_class('active');
 		}, this._backdrop);
+		let revoked = false;
+		this._flashGrabId = grab.connect('notify::revoked', () => {
+			revoked ||= grab.is_revoked();
+		});
 		this._flashId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FLASH_TIME, () => {
 			this._flashId = 0;
-			if (this._grab && !this._grab.is_revoked())
+			if (!revoked && this._grab === grab && !grab.is_revoked())
 				this._dispatch(activation);
+			else
+				this.close();
 			return GLib.SOURCE_REMOVE;
 		});
 	}
@@ -565,8 +580,10 @@ export class MenuSearch {
 				return false;
 			if (current === focus) {
 				result.onActivate(() => {
-					if (this._getMenus)
-						this._usage.record(appId, result);
+					if (!this._getMenus)
+						return;
+					this._usage.record(appId, result);
+					this._store?.schedule();
 				}, revision);
 			}
 			return true;
@@ -590,5 +607,8 @@ export class MenuSearch {
 		if (this._flashId)
 			GLib.source_remove(this._flashId);
 		this._flashId = 0;
+		if (this._flashGrabId)
+			this._grab.disconnect(this._flashGrabId);
+		this._flashGrabId = 0;
 	}
 }

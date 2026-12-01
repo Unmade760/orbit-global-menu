@@ -4,7 +4,7 @@ import {test, run, assert} from './lib/testlib.js';
 import {labelPath, mappingSpecs} from './lib/search-fixtures.js';
 import {EXT_DIR, importWithStubs} from './lib/stubbed.js';
 
-const {buildIndex, search, MAX_RESULTS, UsageHistory} = await import(`file://${EXT_DIR}/searchIndex.js`);
+const {buildIndex, search, MAX_RESULTS, UsageHistory, UsageStore} = await import(`file://${EXT_DIR}/searchIndex.js`);
 
 const act = () => {};
 
@@ -501,6 +501,248 @@ test('usage history is capped', () => {
     entries.forEach(entry => usage.record('a', entry));
     assert.deepEqual(labels(usage.recent('a', entries)), ['Item 4', 'Item 3', 'Item 2']);
     assert.equal(usage.count('a', entries[0]), 0);
+});
+
+test('usage follows the app and the label path, not the row key', () => {
+    const usage = new UsageHistory();
+    const specs = key => [{label: 'File', children: [{label: 'Save', key, onActivate: act}]}];
+    usage.record('a', buildIndex(specs('old:1'))[0]);
+    assert.equal(usage.count('a', buildIndex(specs('new/save'))[0]), 1);
+    assert.equal(usage.count('b', buildIndex(specs('new/save'))[0]), 0);
+    assert.equal(usage.count('a', buildIndex([{label: 'Edit', children: [{label: 'Save', onActivate: act}]}])[0]), 0);
+});
+
+test('usage and recents distinguish shortcuts and targets with the same label path', () => {
+    const gnote = buildIndex(mappingSpecs('gnote')).filter(entry => entry.label === 'Open Actions Menu');
+    const targets = buildIndex(['one', 'two'].map(target => ({
+        label: 'Open Tab', searchAction: ['app.open-tab', target], onActivate: act,
+    })));
+    const native = buildIndex(['one', 'two'].map(target => ({
+        label: 'Open Tab', key: `\x1f_Open Tab\x1fapp.open-tab\x1f${target}`, onActivate: act,
+    })));
+    const actions = buildIndex(['app.open-tab', 'app.close-tab'].map(action => ({label: 'Tab', action, onActivate: act})));
+    for (const entries of [gnote, targets, native, actions]) {
+        const usage = new UsageHistory();
+        usage.record('app', entries[0]);
+        assert.equal(usage.count('app', entries[1]), 0);
+        assert.deepEqual(usage.recent('app', entries).map(entry => entry.usageAction), [entries[0].usageAction]);
+        usage.record('app', entries[1]);
+        usage.record('app', entries[1]);
+        assert.equal(usage.count('app', entries[0]), 1);
+        assert.equal(usage.count('app', entries[1]), 2);
+        assert.deepEqual(usage.recent('app', entries).map(entry => entry.usageAction), [entries[1].usageAction, entries[0].usageAction]);
+    }
+});
+
+test('restored usage keeps order, drops bad rows and stays capped', () => {
+    const entries = buildIndex([{label: 'M', children: Array.from({length: 5}, (_v, i) => ({label: `Item ${i}`, onActivate: act}))}]);
+    const source = new UsageHistory();
+    entries.forEach(entry => source.record('a', entry));
+    source.record('a', entries[1]);
+    const saved = JSON.parse(JSON.stringify(source.toJSON()));
+    const usage = new UsageHistory(3);
+    usage.record('a', entries[0]);
+    usage.restore([...saved, ['x', -1], ['y', 'many'], 'junk', [7, 2]]);
+    assert.deepEqual(labels(usage.recent('a', entries)), ['Item 0', 'Item 1', 'Item 4']);
+    assert.equal(usage.count('a', entries[0]), 2, 'a count from before the load adds up');
+    assert.equal(usage.count('a', entries[1]), 2);
+    assert.equal(usage.toJSON().length, 3);
+    usage.restore(null);
+    assert.equal(usage.toJSON().length, 3);
+});
+
+const wait = ms => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+    resolve();
+    return GLib.SOURCE_REMOVE;
+}));
+const usageEntries = buildIndex([{label: 'File', children: [
+    {label: 'Save', onActivate: act}, {label: 'Print', onActivate: act},
+]}]);
+const readUsage = path => GLib.file_test(path, GLib.FileTest.EXISTS)
+    ? JSON.parse(new TextDecoder().decode(GLib.file_get_contents(path)[1])) : null;
+
+test('usage is saved once after a quiet spell and loaded again after a restart', async () => {
+    const path = `${GLib.dir_make_tmp('gm-usage-XXXXXX')}/global-menu/search-usage.json`;
+    const usage = new UsageHistory();
+    const store = new UsageStore(path, usage, 60);
+    let writes = 0;
+    const file = store._file;
+    const write = file.replace_contents_bytes_async.bind(file);
+    file.replace_contents_bytes_async = (...args) => {
+        writes++;
+        write(...args);
+    };
+    await store.load();
+    for (const entry of [usageEntries[0], usageEntries[1], usageEntries[0]]) {
+        usage.record('editor', entry);
+        store.schedule();
+        assert.equal(readUsage(path), null, 'nothing is written at once');
+    }
+    await wait(30);
+    assert.equal(writes, 0, 'a burst waits for the debounce');
+    await wait(120);
+    assert.equal(writes, 1);
+    assert.equal(readUsage(path).usage.length, 2);
+    store.destroy();
+    assert.equal(writes, 1, 'nothing new to save on disable');
+
+    const restarted = new UsageHistory();
+    const again = new UsageStore(path, restarted, 60);
+    await again.load();
+    assert.equal(restarted.count('editor', usageEntries[0]), 2);
+    assert.deepEqual(labels(restarted.recent('editor', usageEntries)), ['Save', 'Print']);
+    again.destroy();
+});
+
+test('disable saves pending usage and never overwrites a file it has not loaded', async () => {
+    const path = `${GLib.dir_make_tmp('gm-usage-XXXXXX')}/search-usage.json`;
+    const usage = new UsageHistory();
+    const store = new UsageStore(path, usage);
+    await store.load();
+    usage.record('editor', usageEntries[1]);
+    store.schedule();
+    store.destroy();
+    assert.equal(readUsage(path), null, 'the write is asynchronous');
+    await wait(50);
+    const saved = readUsage(path);
+    assert.equal(saved.usage.length, 1);
+
+    const early = new UsageStore(path, new UsageHistory());
+    early.load();
+    early.destroy();
+    await wait(50);
+    assert.deepEqual(readUsage(path), saved, 'a load still in flight keeps the old file');
+});
+
+test('quick re-enable waits for a disable flush and merges uses recorded before loading', async () => {
+    const path = `${GLib.dir_make_tmp('gm-usage-XXXXXX')}/search-usage.json`;
+    const saved = new UsageHistory();
+    saved.record('editor', usageEntries[0]);
+    GLib.file_set_contents(path, JSON.stringify({version: 1, usage: saved.toJSON()}));
+
+    const early = new UsageHistory();
+    const store = new UsageStore(path, early);
+    store.load();
+    early.record('editor', usageEntries[0]);
+    early.record('editor', usageEntries[1]);
+    store.schedule();
+    store.destroy();
+    early.clear();
+
+    const usage = new UsageHistory();
+    const restarted = new UsageStore(path, usage);
+    await restarted.load();
+    assert.equal(usage.count('editor', usageEntries[0]), 2);
+    assert.deepEqual(labels(usage.recent('editor', usageEntries)), ['Print', 'Save']);
+    restarted.destroy();
+});
+
+test('disable replaces a queued save with one final snapshot while a write is in flight', async () => {
+    const path = `${GLib.dir_make_tmp('gm-usage-XXXXXX')}/search-usage.json`;
+    const usage = new UsageHistory();
+    const store = new UsageStore(path, usage, 0);
+    const file = store._file;
+    const replace = file.replace_contents_bytes_async.bind(file);
+    const writes = [];
+    let releaseWrite;
+    let writeStarted;
+    const started = new Promise(resolve => { writeStarted = resolve; });
+    file.replace_contents_bytes_async = (...args) => {
+        writes.push(JSON.parse(new TextDecoder().decode(args[0].get_data())).usage);
+        if (writes.length === 1) {
+            releaseWrite = () => replace(...args);
+            writeStarted();
+        } else {
+            replace(...args);
+        }
+    };
+    store.load();
+    const record = () => {
+        usage.record('editor', usageEntries[0]);
+        store.schedule();
+    };
+    record();
+    await started;
+    record();
+    await wait(30);
+    record();
+    store.destroy();
+    store.destroy();
+    record();
+
+    const after = new UsageHistory();
+    const restarted = new UsageStore(path, after);
+    const loaded = restarted.load();
+    await wait(30);
+    assert.equal(writes.length, 1);
+    releaseWrite();
+    await loaded;
+    assert.deepEqual(writes.map(rows => rows[0][1]), [1, 3]);
+    assert.equal(after.count('editor', usageEntries[0]), 3);
+    restarted.destroy();
+});
+
+test('disable during directory creation starts only the final replacement', async () => {
+    const path = `${GLib.dir_make_tmp('gm-usage-XXXXXX')}/global-menu/search-usage.json`;
+    const usage = new UsageHistory();
+    const store = new UsageStore(path, usage, 0);
+    const file = store._file;
+    const dir = file.get_parent();
+    file.get_parent = () => dir;
+    const make = dir.make_directory_async.bind(dir);
+    const replace = file.replace_contents_bytes_async.bind(file);
+    const writes = [];
+    let releaseDirectory;
+    let directoryStarted;
+    const started = new Promise(resolve => { directoryStarted = resolve; });
+    dir.make_directory_async = (...args) => {
+        dir.make_directory_async = make;
+        releaseDirectory = () => make(...args);
+        directoryStarted();
+    };
+    file.replace_contents_bytes_async = (...args) => {
+        writes.push(JSON.parse(new TextDecoder().decode(args[0].get_data())).usage[0][1]);
+        replace(...args);
+    };
+    await store.load();
+    usage.record('editor', usageEntries[0]);
+    store.schedule();
+    await started;
+    usage.record('editor', usageEntries[0]);
+    store.schedule();
+    store.destroy();
+    releaseDirectory();
+
+    const restarted = new UsageStore(path, new UsageHistory());
+    await restarted.load();
+    assert.deepEqual(writes, [2]);
+    restarted.destroy();
+});
+
+test('usage saves when multiple levels of the cache path are missing', async () => {
+    const path = `${GLib.dir_make_tmp('gm-usage-XXXXXX')}/missing/cache/global-menu/search-usage.json`;
+    const usage = new UsageHistory();
+    const store = new UsageStore(path, usage);
+    await store.load();
+    usage.record('editor', usageEntries[0]);
+    store.schedule();
+    store.destroy();
+    const restarted = new UsageStore(path, new UsageHistory());
+    await restarted.load();
+    assert.deepEqual(readUsage(path)?.usage, usage.toJSON());
+    restarted.destroy();
+});
+
+test('usage starts empty when the file is much larger than the history limit', async () => {
+    const path = `${GLib.dir_make_tmp('gm-usage-XXXXXX')}/search-usage.json`;
+    const usage = new UsageHistory();
+    usage.record('editor', usageEntries[0]);
+    GLib.file_set_contents(path, JSON.stringify({version: 1, usage: usage.toJSON()}) + ' '.repeat(8 * 1024 * 1024));
+    const empty = new UsageHistory();
+    const store = new UsageStore(path, empty);
+    await store.load();
+    assert.deepEqual(empty.toJSON(), []);
+    store.destroy();
 });
 
 const item = label => ({label, mnemonic: true, onActivate: act});
