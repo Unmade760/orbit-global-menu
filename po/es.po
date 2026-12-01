@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: global-menu\n"
 "Report-Msgid-Bugs-To: https://github.com/Unmade760/orbit-global-menu/issues\n"
-"POT-Creation-Date: 2026-11-28 18:12+0530\n"
+"POT-Creation-Date: 2026-12-01 06:17+0530\n"
 "PO-Revision-Date: 2026-11-19 03:17+0100\n"
 "Last-Translator: Pedro Flores\n"
 "Language-Team: Spanish\n"
@@ -227,30 +227,30 @@ msgstr "Cerrar sesión"
 msgid "Power Off / Restart"
 msgstr "Apagar / Reiniciar"
 
-#: global-menu@unmade.space/menuSearch.js:127
+#: global-menu@unmade.space/menuSearch.js:145
 #, fuzzy, javascript-format
 msgid "Search %s menus"
 msgstr "Menús de atajos"
 
-#: global-menu@unmade.space/menuSearch.js:127
-#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:16
+#: global-menu@unmade.space/menuSearch.js:145
+#: global-menu@unmade.space/prefs.js:43
 #, fuzzy
 msgid "Search the menus"
 msgstr "Menús de atajos"
 
-#: global-menu@unmade.space/menuSearch.js:326
+#: global-menu@unmade.space/menuSearch.js:380
 msgid "Loading menus…"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:330
+#: global-menu@unmade.space/menuSearch.js:384
 msgid "No matching menu items"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:332
+#: global-menu@unmade.space/menuSearch.js:386
 msgid "This app has no menus to search"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:334
+#: global-menu@unmade.space/menuSearch.js:388
 #, fuzzy
 msgid "Type to search the menus"
 msgstr "Menús de atajos"
@@ -290,15 +290,30 @@ msgstr ""
 "En las aplicaciones compatibles que no tienen menú propio, muestra menús "
 "preparados que envían sus atajos de teclado reales"
 
-#: global-menu@unmade.space/prefs.js:41
+#: global-menu@unmade.space/prefs.js:44
+msgid "Find a command in the focused app's menus by typing its name"
+msgstr ""
+
+#: global-menu@unmade.space/prefs.js:50
+#, fuzzy
+msgid "Open the menus"
+msgstr "Menús de atajos"
+
+#: global-menu@unmade.space/prefs.js:51
+msgid ""
+"Open the first menu for the keyboard: arrow keys move, Return picks, Escape "
+"closes"
+msgstr ""
+
+#: global-menu@unmade.space/prefs.js:54
 msgid "Development"
 msgstr "Desarrollo"
 
-#: global-menu@unmade.space/prefs.js:45
+#: global-menu@unmade.space/prefs.js:58
 msgid "Debug shortcut menus"
 msgstr "Depurar los menús de atajos"
 
-#: global-menu@unmade.space/prefs.js:46
+#: global-menu@unmade.space/prefs.js:59
 msgid "Log shortcut-menu resolution and key synthesis to the journal"
 msgstr ""
 "Escribe en el registro del sistema la resolución de los menús de atajos y la "
@@ -626,7 +641,7 @@ msgid "Label"
 msgstr "Etiqueta"
 
 #: global-menu@unmade.space/prefsPages/editorPage.js:195
-#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:12
+#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:11
 msgid "Disabled"
 msgstr "Desactivado"
 
@@ -667,8 +682,10 @@ msgstr "Guardado"
 msgid "Could not delete: %s"
 msgstr "No se pudo eliminar: %s"
 
-#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:19
-msgid "Find a command in the focused app's menus by typing its name"
+#. Translators: %s is a key such as "A"; Ctrl, Alt and Super are key names
+#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:41
+#, javascript-format
+msgid "\"%s\" types text, so it needs Ctrl, Alt or Super"
 msgstr ""
 
 #: global-menu@unmade.space/prefsPages/shortcutCapture.js:32

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: global-menu\n"
 "Report-Msgid-Bugs-To: https://github.com/Unmade760/orbit-global-menu/issues\n"
-"POT-Creation-Date: 2026-11-28 18:12+0530\n"
+"POT-Creation-Date: 2026-12-01 06:17+0530\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -230,29 +230,29 @@ msgstr ""
 msgid "Power Off / Restart"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:127
+#: global-menu@unmade.space/menuSearch.js:145
 #, javascript-format
 msgid "Search %s menus"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:127
-#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:16
+#: global-menu@unmade.space/menuSearch.js:145
+#: global-menu@unmade.space/prefs.js:43
 msgid "Search the menus"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:326
+#: global-menu@unmade.space/menuSearch.js:380
 msgid "Loading menus…"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:330
+#: global-menu@unmade.space/menuSearch.js:384
 msgid "No matching menu items"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:332
+#: global-menu@unmade.space/menuSearch.js:386
 msgid "This app has no menus to search"
 msgstr ""
 
-#: global-menu@unmade.space/menuSearch.js:334
+#: global-menu@unmade.space/menuSearch.js:388
 msgid "Type to search the menus"
 msgstr ""
 
@@ -289,15 +289,29 @@ msgid ""
 "the app's real keyboard shortcuts"
 msgstr ""
 
-#: global-menu@unmade.space/prefs.js:41
+#: global-menu@unmade.space/prefs.js:44
+msgid "Find a command in the focused app's menus by typing its name"
+msgstr ""
+
+#: global-menu@unmade.space/prefs.js:50
+msgid "Open the menus"
+msgstr ""
+
+#: global-menu@unmade.space/prefs.js:51
+msgid ""
+"Open the first menu for the keyboard: arrow keys move, Return picks, Escape "
+"closes"
+msgstr ""
+
+#: global-menu@unmade.space/prefs.js:54
 msgid "Development"
 msgstr ""
 
-#: global-menu@unmade.space/prefs.js:45
+#: global-menu@unmade.space/prefs.js:58
 msgid "Debug shortcut menus"
 msgstr ""
 
-#: global-menu@unmade.space/prefs.js:46
+#: global-menu@unmade.space/prefs.js:59
 msgid "Log shortcut-menu resolution and key synthesis to the journal"
 msgstr ""
 
@@ -600,7 +614,7 @@ msgid "Label"
 msgstr ""
 
 #: global-menu@unmade.space/prefsPages/editorPage.js:195
-#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:12
+#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:11
 msgid "Disabled"
 msgstr ""
 
@@ -641,8 +655,10 @@ msgstr ""
 msgid "Could not delete: %s"
 msgstr ""
 
-#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:19
-msgid "Find a command in the focused app's menus by typing its name"
+#. Translators: %s is a key such as "A"; Ctrl, Alt and Super are key names
+#: global-menu@unmade.space/prefsPages/searchShortcutRow.js:41
+#, javascript-format
+msgid "\"%s\" types text, so it needs Ctrl, Alt or Super"
 msgstr ""
 
 #: global-menu@unmade.space/prefsPages/shortcutCapture.js:32
