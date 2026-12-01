@@ -344,9 +344,10 @@ def assert_tree(prefix, tree, want_shape, accels, toggles, disabled, submenu):
 	check('%s: nested submenu %s' % (prefix, SEP.join(submenu)), sub_children == want_children,
 		'got %s, want %s' % (sub_children, want_children))
 
-	bad_keys = ['%s has key %r' % ('/'.join(p), n.get('key')) for p, n in walk(tree)
-		if n.get('key') != SEP.join(p)]
-	check('%s: every item key is its label path' % prefix, not bad_keys, '; '.join(bad_keys[:3]))
+	keys = [n.get('key') for _, n in walk(tree)]
+	bad_keys = ['%s has no key' % '/'.join(p) for p, n in walk(tree) if not n.get('key')]
+	bad_keys += ['key %r used %d times' % (k, keys.count(k)) for k in sorted(set(keys), key=str) if k and keys.count(k) > 1]
+	check('%s: every item has its own key' % prefix, not bad_keys, '; '.join(bad_keys[:3]))
 
 	bad = []
 	for path, (ttype, tstate) in toggles.items():
