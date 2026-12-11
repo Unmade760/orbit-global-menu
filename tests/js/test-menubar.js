@@ -144,7 +144,7 @@ const FALLBACK_STUB = `
 export class FallbackMenu {
     constructor() { globalThis.gmTest.event('fallback.new'); }
     setWindow(win) { globalThis.gmTest.fallbackWindow = win; }
-    setNativeMenusPresent(present) { globalThis.gmTest.event('fallback.present ' + present); }
+    setNativeMenusPresent(present, immediate) { globalThis.gmTest.event('fallback.present ' + present + (immediate ? ' immediate' : '')); }
     setBlank(blank) { if (blank) globalThis.gmTest.event('fallback.blank'); }
     closeAllMenus() { globalThis.gmTest.event('fallback.closeAll'); }
     destroy() { globalThis.gmTest.event('fallback.destroy'); }
@@ -685,6 +685,23 @@ test('a tree with only the GTK app menu leaves the shortcut mapping in place', a
     });
 });
 
+test('a shortcut mapping clears native bar buttons before it adds its own', async () => {
+    reset();
+    const {main} = focusedMainWindow();
+    await session(async (_ext, daemon) => {
+        await connected(daemon, main);
+        daemon.sendTree(TREE, daemon.lastWindowData().request);
+        await until(() => trees().length > 0, 'the native tree');
+        t.mapping = {app: 'viewer', menus: [{label: 'File', items: []}]};
+        const before = t.events.length;
+        focus(makeWindow(makeApp('org.example.Viewer')));
+        const after = t.events.slice(before);
+        const cleared = after.indexOf('native.clear');
+        const mapped = after.indexOf('shortcuts.setMapping viewer');
+        assert.ok(cleared !== -1 && mapped !== -1 && cleared < mapped, JSON.stringify(after));
+    });
+});
+
 test('the native bar keeps the same app-name button when fallback is toggled', async () => {
     reset();
     const {app, main} = focusedMainWindow();
@@ -742,6 +759,67 @@ test('a shortcut menu keeps the name with fallback off until focus leaves the ap
         toggleFallback(true);
         assert.equal(t.appButton.visible, true);
         assert.equal(t.appButton.label, 'Desktop');
+    }, {daemonFirst: false});
+});
+
+test('the fallback skips the wait when no daemon can send a menu', async () => {
+    reset();
+    const app = makeApp('org.example.Viewer');
+    t.display.focus_window = makeWindow(app);
+    t.tracker.focus_app = app;
+    await session(() => {
+        assert.equal(t.events.filter(e => e.startsWith('fallback.present')).at(-1),
+            'fallback.present false immediate');
+    }, {daemonFirst: false});
+});
+
+test('the fallback skips the wait for a wayland window even with a daemon', async () => {
+    reset();
+    const app = makeApp('org.example.Viewer');
+    const win = makeWindow(app);
+    t.display.focus_window = win;
+    t.tracker.focus_app = app;
+    await session(async (_ext, daemon) => {
+        await connected(daemon, win);
+        assert.equal(t.events.filter(e => e.startsWith('fallback.present')).at(-1),
+            'fallback.present false immediate');
+    });
+});
+
+test('the fallback keeps the wait for an x11 window', async () => {
+    reset();
+    const app = makeApp('org.example.Viewer');
+    const win = makeWindow(app, {xid: '0x2a00007'});
+    t.display.focus_window = win;
+    t.tracker.focus_app = app;
+    await session(async (_ext, daemon) => {
+        await connected(daemon, win);
+        assert.equal(t.events.filter(e => e.startsWith('fallback.present')).at(-1),
+            'fallback.present false');
+    });
+});
+
+test('the fallback keeps the wait for a gtk menubar window', async () => {
+    reset();
+    const app = makeApp('org.example.Editor');
+    const win = makeWindow(app, {menubar: true});
+    t.display.focus_window = win;
+    t.tracker.focus_app = app;
+    await session(async (_ext, daemon) => {
+        await connected(daemon, win);
+        assert.equal(t.events.filter(e => e.startsWith('fallback.present')).at(-1),
+            'fallback.present false');
+    });
+});
+
+test('the fallback skips the wait for a menubar when no daemon is running', async () => {
+    reset();
+    const app = makeApp('org.example.Editor');
+    t.display.focus_window = makeWindow(app, {menubar: true});
+    t.tracker.focus_app = app;
+    await session(() => {
+        assert.equal(t.events.filter(e => e.startsWith('fallback.present')).at(-1),
+            'fallback.present false immediate');
     }, {daemonFirst: false});
 });
 
@@ -1004,13 +1082,13 @@ test('native menus from a daemon that lost its name are dropped and not restored
         const before = t.events.length;
         daemon.stop();
         await until(() => t.events.slice(before).includes('native.clear'), 'the shown tree dropped');
-        assert.equal(t.events.filter(e => e.startsWith('fallback.present')).at(-1), 'fallback.present false');
+        assert.equal(t.events.filter(e => e.startsWith('fallback.present')).at(-1), 'fallback.present false immediate');
         focus(other);
         const back = t.events.length;
         focus(main);
         const after = t.events.slice(back);
         assert.ok(!after.some(e => e.startsWith('native.setItems')), 'no cached tree');
-        assert.equal(after.filter(e => e.startsWith('fallback.present')).at(-1), 'fallback.present false');
+        assert.equal(after.filter(e => e.startsWith('fallback.present')).at(-1), 'fallback.present false immediate');
     });
 });
 

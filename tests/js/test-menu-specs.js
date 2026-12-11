@@ -19,12 +19,15 @@ export class MenuBarButton {
         this.params = params;
         this.items = null;
         this.destroyed = false;
+        this.visible = true;
         this.menu = {isOpen: false, close() {}};
         this.itemsMenu = {_getMenuItems: () => []};
         globalThis.gmTest.buttons.push(this);
     }
     setItems(items) { this.items = items; }
     setLabel(label) { this.label = label; }
+    show() { this.visible = true; }
+    hide() { this.visible = false; }
     destroy() { this.destroyed = true; }
 }
 `;
@@ -105,14 +108,14 @@ test('ShortcutMenu: shortcut, separator, placeholder and submenu specs; the shor
     ]);
 });
 
-test('ShortcutMenu: the same mapping again does not rebuild, null clears', () => {
+test('ShortcutMenu: the same mapping again does not rebuild, null parks', () => {
     const rec = reset();
     const menu = new ShortcutMenu('uuid');
     menu.setMapping(MAPPING);
     menu.setMapping(MAPPING);
     assert.equal(rec.buttons.length, 2, 'no second set of buttons');
     menu.setMapping(null);
-    assert.ok(rec.buttons.every(b => b.destroyed), 'all buttons destroyed');
+    assert.ok(rec.buttons.every(b => !b.visible && !b.destroyed), 'buttons parked');
     assert.ok(!menu.hasMenus());
 });
 
@@ -386,9 +389,11 @@ test('ShortcutMenu: another mapping reuses the panel buttons', () => {
     menu.setMapping({...MAPPING, menus: [{label: 'Tools', items: [{label: 'Run', shortcut: '<Ctrl>r'}]}]});
     assert.equal(rec.added.length, before, 'no new panel insert');
     assert.equal(rec.buttons[0].label, 'Tools');
-    assert.ok(rec.buttons.slice(1).every(b => b.destroyed), 'extra buttons removed');
+    assert.ok(rec.buttons.slice(1).every(b => !b.visible && !b.destroyed), 'extra buttons parked');
     menu.setMapping(null);
-    assert.ok(rec.buttons.every(b => b.destroyed), 'null clears');
+    assert.ok(rec.buttons.every(b => !b.visible && !b.destroyed), 'null parks the buttons');
+    menu.destroy();
+    assert.ok(rec.buttons.every(b => b.destroyed), 'destroy clears the parked buttons');
 });
 
 test('NativeMenu: a tree arriving while a menu is open waits for close', () => {
