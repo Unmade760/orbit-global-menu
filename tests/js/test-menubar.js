@@ -685,6 +685,23 @@ test('a tree with only the GTK app menu leaves the shortcut mapping in place', a
     });
 });
 
+test('a shortcut mapping clears native bar buttons before it adds its own', async () => {
+    reset();
+    const {main} = focusedMainWindow();
+    await session(async (_ext, daemon) => {
+        await connected(daemon, main);
+        daemon.sendTree(TREE, daemon.lastWindowData().request);
+        await until(() => trees().length > 0, 'the native tree');
+        t.mapping = {app: 'viewer', menus: [{label: 'File', items: []}]};
+        const before = t.events.length;
+        focus(makeWindow(makeApp('org.example.Viewer')));
+        const after = t.events.slice(before);
+        const cleared = after.indexOf('native.clear');
+        const mapped = after.indexOf('shortcuts.setMapping viewer');
+        assert.ok(cleared !== -1 && mapped !== -1 && cleared < mapped, JSON.stringify(after));
+    });
+});
+
 test('the native bar keeps the same app-name button when fallback is toggled', async () => {
     reset();
     const {app, main} = focusedMainWindow();
