@@ -416,12 +416,19 @@ export class FallbackMenu {
 			this._buttons.forEach(btn => btn.hide());
 	}
 
-	setNativeMenusPresent(present) {
+	setNativeMenusPresent(present, immediate = false) {
 		if (this._blank)
 			return;
 		this._cancelPendingShow();
 		if (present) {
 			this._buttons.forEach(btn => btn.hide());
+			return;
+		}
+		// an empty daemon reply must not start the wait again
+		if (this._buttons.every(btn => btn.visible))
+			return;
+		if (immediate) {
+			this._buttons.forEach(btn => btn.show());
 			return;
 		}
 		this._showTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SHOW_FALLBACK_DELAY_MS, () => {

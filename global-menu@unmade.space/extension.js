@@ -86,6 +86,7 @@ class MenuBar {
 		this._settings = settings;
 		this._shortcutMapping = null;
 		this._barMenusPresent = false;
+		this._nativeMenusPossible = false;
 		this._cache = new MenuTreeCache();
 		// drop trees whose request id is stale
 		this._request = null;
@@ -328,6 +329,7 @@ class MenuBar {
 		if (this._settings.get_boolean('hide-app-name'))
 			this._appName.closeAllMenus();
 		const win = focusApp ? this._menuWindow(focusApp, focus) : null;
+		this._nativeMenusPossible = this._canExportMenus(win);
 		this._watchWindows(focus, win);
 		if (!win) {
 			this._fallback?.setBlank(false);
@@ -415,7 +417,8 @@ class MenuBar {
 
 	_syncMenuVisibility(barMenusPresent) {
 		this._barMenusPresent = barMenusPresent;
-		this._fallback?.setNativeMenusPresent(barMenusPresent);
+		this._fallback?.setNativeMenusPresent(barMenusPresent,
+			!barMenusPresent && !this._nativeMenusPossible);
 		this._syncAppNameVisibility();
 	}
 
@@ -450,6 +453,16 @@ class MenuBar {
 			win = parent;
 		}
 		return win;
+	}
+
+	// a menubar can only come from the daemon
+	// through a gtk menubar or an x11 window's dbusmenu
+	_canExportMenus(win) {
+		if (!win)
+			return false;
+		if (win.get_client_type() !== Meta.WindowClientType.X11 && !win.gtk_menubar_object_path)
+			return false;
+		return this._proxy.nameOwner !== null;
 	}
 
 	_shortcutsEnabledForApp(mapping) {
