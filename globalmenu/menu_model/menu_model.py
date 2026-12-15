@@ -5,6 +5,7 @@ import functools
 import logging
 import traceback
 import time
+import xml.etree.ElementTree as ET
 
 from gi.repository import GLib
 
@@ -30,6 +31,117 @@ def _keep_proxy_record(record):
 
 
 logging.getLogger('dbus.proxies').addFilter(_keep_proxy_record)
+
+
+DBUSMENU_IFACE = 'com.canonical.dbusmenu'
+# qt exports its menu bar as /MenuBar/<n>
+QT_MENUBAR_PATH = '/MenuBar'
+# appmenu-gtk-module exports each GtkMenuBar as <path>/<n>
+APPMENU_GTK_PATH = '/org/appmenu/gtk/window/menus/menubar'
+
+
+def _introspect(session, name, path):
+	obj = session.get_object(name, path)
+	iface = dbus.Interface(obj, 'org.freedesktop.DBus.Introspectable')
+	node = ET.fromstring(str(iface.Introspect(timeout=CLIENT_TIMEOUT)))
+	interfaces = {i.get('name') for i in node.findall('interface')}
+	children = [n.get('name') for n in node.findall('node') if n.get('name')]
+	return interfaces, children
+
+
+def _child_order(child):
+	return (not child.isdigit(), int(child) if child.isdigit() else 0, child)
+
+
+def _connections_of_process(session, pid):
+	"""Unique bus names whose peer is process `pid`, in bus order."""
+	try:
+		pid = int(pid)
+	except (TypeError, ValueError):
+		return []
+	if pid <= 0:
+		return []
+
+	bus = dbus.Interface(session.get_object('org.freedesktop.DBus', '/org/freedesktop/DBus'),
+		'org.freedesktop.DBus')
+	try:
+		names = [str(n) for n in bus.ListNames(timeout=CLIENT_TIMEOUT)]
+	except dbus.exceptions.DBusException:
+		return []
+
+	found = []
+	for name in names:
+		if not name.startswith(':'):
+			continue
+		try:
+			if int(bus.GetConnectionUnixProcessID(name, timeout=CLIENT_TIMEOUT)) == pid:
+				found.append(name)
+		except dbus.exceptions.DBusException:
+			continue
+	return found
+
+
+def _numbered_children(session, name, path):
+	try:
+		_, children = _introspect(session, name, path)
+	except (dbus.exceptions.DBusException, ET.ParseError):
+		return []
+	return ['%s/%s' % (path, c) for c in sorted(children, key=_child_order)]
+
+
+def find_dbusmenu_of_process(session, pid):
+	"""A native wayland window has no xid for the AppMenu registrar, and qt
+	does not register it there. Find the menu bar by owner process instead:
+	the bus connection of `pid` that exports com.canonical.dbusmenu below
+	/MenuBar. Returns (bus name, object path) or None."""
+	for name in _connections_of_process(session, pid):
+		for path in _numbered_children(session, name, QT_MENUBAR_PATH):
+			try:
+				interfaces, _ = _introspect(session, name, path)
+			except (dbus.exceptions.DBusException, ET.ParseError):
+				continue
+			if DBUSMENU_IFACE in interfaces:
+				return name, path
+	return None
+
+
+def _gtk_menu_has_items(session, name, path):
+	menus_iface = dbus.Interface(session.get_object(name, path), 'org.gtk.Menus')
+	try:
+		results = menus_iface.Start(dbus.Array([0], signature='u'), timeout=CLIENT_TIMEOUT)
+	except dbus.exceptions.DBusException:
+		return False
+	menus = {(int(g), int(m)): list(items) for g, m, items in results}
+	try:
+		menus_iface.End(dbus.Array([0], signature='u'), ignore_reply=True)
+	except dbus.exceptions.DBusException:
+		pass
+
+	# the root menu holds sections whose items are the top level menus
+	todo, seen = [(0, 0)], set()
+	while todo:
+		key = todo.pop()
+		if key in seen:
+			continue
+		seen.add(key)
+		for item in menus.get(key, []):
+			if item.get('label'):
+				return True
+			if ':section' in item:
+				todo.append((int(item[':section'][0]), int(item[':section'][1])))
+	return False
+
+
+def find_gtk_menubar_of_process(session, pid):
+	"""appmenu-gtk-module exports a GtkMenuBar as org.gtk.Menus but on
+	wayland cannot tell the shell where. Find it by owner process: the first
+	menu bar below APPMENU_GTK_PATH that has items, since the module also
+	exports empty ones. Returns (bus name, object path) or None."""
+	for name in _connections_of_process(session, pid):
+		for path in _numbered_children(session, name, APPMENU_GTK_PATH):
+			if _gtk_menu_has_items(session, name, path):
+				return name, path
+	return None
 
 
 # the hud lists items by label so a repeated label gets an ordinal
@@ -67,6 +179,12 @@ class DbusGtkMenu(object):
 		self.win_path     = window.get_utf8_prop('_GTK_WINDOW_OBJECT_PATH')
 		self.menubar_path = window.get_utf8_prop('_GTK_MENUBAR_OBJECT_PATH')
 		self.appmenu_path = window.get_utf8_prop('_GTK_APP_MENU_OBJECT_PATH')
+
+		# on wayland appmenu-gtk-module leaves these unset
+		if not self.bus_name and not self.menubar_path:
+			found = find_gtk_menubar_of_process(session, window.get_utf8_prop('_PID'))
+			if found:
+				self.bus_name, self.menubar_path = found
 
 		self.top_level_menus = []
 		self.signal_matcher = []
@@ -405,15 +523,13 @@ class DbusAppMenu(object):
 		self.top_level_menus = []
 
 	def get_interface(self):
-		bus_name = 'com.canonical.AppMenu.Registrar'
-		bus_path = '/com/canonical/AppMenu/Registrar'
+		name, path = self._registered_menu() or self._process_menu() or (None, None)
+		if name is None:
+			return None
 
 		try:
-			obj        = self.session.get_object(bus_name, bus_path)
-			interface  = dbus.Interface(obj, bus_name)
-			name, path = interface.GetMenuForWindow(self.window.get_xid(), timeout=CLIENT_TIMEOUT)
 			obj        = self.session.get_object(name, path)
-			interface  = dbus.Interface(obj, 'com.canonical.dbusmenu')
+			interface  = dbus.Interface(obj, DBUSMENU_IFACE)
 
 			s = interface.connect_to_signal('ItemsPropertiesUpdated', self.on_actions_changed)
 			self.signal_matcher.append(s)
@@ -423,6 +539,21 @@ class DbusAppMenu(object):
 			return interface
 		except dbus.exceptions.DBusException:
 			return None
+
+	def _registered_menu(self):
+		bus_name = 'com.canonical.AppMenu.Registrar'
+		bus_path = '/com/canonical/AppMenu/Registrar'
+
+		try:
+			obj        = self.session.get_object(bus_name, bus_path)
+			interface  = dbus.Interface(obj, bus_name)
+			name, path = interface.GetMenuForWindow(self.window.get_xid(), timeout=CLIENT_TIMEOUT)
+			return name, path
+		except (dbus.exceptions.DBusException, TypeError):
+			return None
+
+	def _process_menu(self):
+		return find_dbusmenu_of_process(self.session, self.window.get_utf8_prop('_PID'))
 
 	def get_results(self):
 		if self.interface:

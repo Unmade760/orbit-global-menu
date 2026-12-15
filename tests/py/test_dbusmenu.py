@@ -400,3 +400,61 @@ def test_submenu_read_timeout_still_closes_the_submenu():
 	events = [(int(c[4][0]), str(c[4][1])) for c in session.calls_to('Event')]
 	assert events.index((1, 'opened')) < events.index((1, 'closed'))
 	assert json_tree(model) == []
+
+
+# a native wayland window has no xid and qt does not register it, so the
+# menu bar is found through the process that owns the window
+
+def install_process_menu(session, pid, layout, window, menubar_kids=('2',)):
+	bus = ('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus')
+	session.on(*bus, 'ListNames', lambda: dbus.Array([dbus.String('org.x'), dbus.String(':1.5'), dbus.String(DBUSMENU_BUS)]))
+	session.on(*bus, 'GetConnectionUnixProcessID',
+		lambda name: dbus.UInt32(pid if name == DBUSMENU_BUS else 999))
+
+	intro = 'org.freedesktop.DBus.Introspectable'
+	nodes = ''.join('<node name="%s"/>' % k for k in menubar_kids)
+	session.on(DBUSMENU_BUS, '/MenuBar', intro, 'Introspect', lambda: '<node>%s</node>' % nodes)
+	for kid in menubar_kids:
+		session.on(DBUSMENU_BUS, '/MenuBar/' + kid, intro, 'Introspect',
+			lambda: '<node><interface name="com.canonical.dbusmenu"/></node>')
+		session.on(DBUSMENU_BUS, '/MenuBar/' + kid, 'com.canonical.dbusmenu', 'GetLayout',
+			lambda parent, depth, props: (dbus.UInt32(1), _layout(layout, parent)))
+	for member, handler in (('AboutToShow', lambda i: dbus.Boolean(False)), ('Event', lambda *a: None)):
+		session.on(DBUSMENU_BUS, '/MenuBar/' + menubar_kids[0], 'com.canonical.dbusmenu', member, handler)
+
+
+def _layout(layout, parent):
+	from fakes import _find, _to_dbus
+	return _to_dbus(_find(layout, int(parent)))
+
+
+def test_menu_found_by_process_without_xid():
+	from fakes import no_registrar
+	session = FakeSession()
+	window = FakeWindow({'_PID': '4242'}, xid=0)
+	no_registrar(session)
+	install_process_menu(session, 4242, LAYOUT, window)
+	model = MenuModel(session, window)
+	model._update_menus()
+	assert model.top_level_menus == ['_File', '_Help']
+
+
+def test_menu_bar_of_another_process_is_ignored():
+	from fakes import no_registrar
+	session = FakeSession()
+	window = FakeWindow({'_PID': '1'}, xid=0)
+	no_registrar(session)
+	install_process_menu(session, 4242, LAYOUT, window)
+	model = MenuModel(session, window)
+	model._update_menus()
+	assert model.top_level_menus == []
+
+
+def test_no_pid_means_no_scan():
+	from fakes import no_registrar
+	session = FakeSession()
+	window = FakeWindow({}, xid=0)
+	no_registrar(session)
+	install_process_menu(session, 4242, LAYOUT, window)
+	MenuModel(session, window)._update_menus()
+	assert not session.calls_to('ListNames')
