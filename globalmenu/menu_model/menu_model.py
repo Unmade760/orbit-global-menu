@@ -473,6 +473,21 @@ class DbusGtkMenu(object):
 		self.groups = {}
 
 
+def send_dbusmenu_event(interface, item_id, event_id, data, timestamp=0):
+	# Event takes isvu. the jetbrains global menu plugin introspects as
+	# com.canonical.Dbusmenu, so dbus-python finds no signature to follow
+	# and would send the data as a plain string or int, which it refuses
+	interface.Event(dbus.Int32(item_id), event_id, data, dbus.UInt32(timestamp), timeout=CLIENT_TIMEOUT)
+
+
+def _click_data():
+	return dbus.Int32(0, variant_level=1)
+
+
+def _unused_data():
+	return dbus.String('not used', variant_level=1)
+
+
 class DbusAppMenu(object):
 
 	def __init__(self, session, window, on_changed=None):
@@ -494,7 +509,7 @@ class DbusAppMenu(object):
 		if action is None:
 			return
 		try:
-			self.interface.Event(action, 'clicked', 0, 0, timeout=CLIENT_TIMEOUT)
+			send_dbusmenu_event(self.interface, action, 'clicked', _click_data())
 		except Exception as error:
 			self.retry_activate(action, error)
 
@@ -510,7 +525,7 @@ class DbusAppMenu(object):
 		if len(matches) != 1 or matches[0] == action:
 			return
 		try:
-			self.interface.Event(matches[0], 'clicked', 0, 0, timeout=CLIENT_TIMEOUT)
+			send_dbusmenu_event(self.interface, matches[0], 'clicked', _click_data())
 		except Exception:
 			self.clear()
 
@@ -600,26 +615,38 @@ class DbusAppMenu(object):
 		menu_item = DbusAppMenuItem(item, labels)
 		menu_path = labels
 
-		if 'children-display' in item[1]:
+		# the root was read a moment ago, and the jetbrains plugin takes
+		# a second or two to refresh its whole menu bar when it is opened
+		if 'children-display' in item[1] and item[0] != 0:
 			item_id = item[0]
 			try:
 				self.interface.AboutToShow(item_id, timeout=CLIENT_TIMEOUT)
 			except Exception:
 				pass
 			try:
-				self.interface.Event(item_id, 'opened', 'not used', dbus.UInt32(time.time()), timeout=CLIENT_TIMEOUT)
+				try:
+					send_dbusmenu_event(self.interface, item_id, 'opened', _unused_data(), int(time.time()))
+				except dbus.exceptions.DBusException as error:
+					# a slow refresh still leaves the layout read below to decide,
+					# a client that is gone does not
+					if error.get_dbus_name() not in HUNG_ERRORS:
+						raise
 				item = self.interface.GetLayout(item_id, -1, dbus.Array(signature="s"), timeout=CLIENT_TIMEOUT)[1]
 			finally:
 				try:
 					# qt apps stay in menu open state and stop taking keys
 					# unless the menu is closed again
-					self.interface.Event(item_id, 'closed', 'not used', dbus.UInt32(time.time()), timeout=CLIENT_TIMEOUT)
+					send_dbusmenu_event(self.interface, item_id, 'closed', _unused_data(), int(time.time()))
 				except Exception:
 					pass
 
 		if bool(menu_item.label) and menu_item.label != 'Root' and menu_item.label != 'DBusMenuRoot':
 			menu_path = labels + [menu_item.label]
 
+		if self.tree.contains(menu_item.action):
+			# an exporter that reuses an id cannot tell its items apart either,
+			# so only the first one is kept and the rest of the menu still loads
+			return
 		self.tree.create_node(menu_item.label, menu_item.action, treelib_parent, data=menu_item)
 		if len(item[2]):
 			if not self.top_level_menus:

@@ -102,6 +102,52 @@ def test_every_opened_submenu_is_closed_again(app):
 		assert events.index((item_id, 'opened')) < events.index((item_id, 'closed'))
 
 
+def test_event_data_is_sent_as_a_variant():
+	# the jetbrains global menu plugin introspects as com.canonical.Dbusmenu,
+	# so dbus-python cannot learn the isvu signature and must not guess it
+	session = FakeSession()
+	window = FakeWindow({})
+	install_dbusmenu_app(session, LAYOUT, window)
+
+	def strict(item_id, event_id, data, timestamp):
+		if not (isinstance(item_id, dbus.Int32) and getattr(data, 'variant_level', 0) >= 1 and isinstance(timestamp, dbus.UInt32)):
+			raise dbus.exceptions.DBusException('no such method', name='org.freedesktop.DBus.Error.UnknownMethod')
+
+	session.on(DBUSMENU_BUS, DBUSMENU_PATH, 'com.canonical.dbusmenu', 'Event', strict)
+	model = MenuModel(session, window)
+	model._update_menus()
+	assert find(json_tree(model), '_File', '_New') is not None
+
+	key = find(json_tree(model), '_Help', 'About')['key']
+	model.activate(key)
+	assert [int(c[4][0]) for c in session.calls_to('Event') if c[4][1] == 'clicked'] == [12]
+
+
+def test_reused_id_keeps_the_rest_of_the_menu():
+	# the jetbrains plugin derives ids from the action, so recent projects share one
+	session = FakeSession()
+	window = FakeWindow({})
+	install_dbusmenu_app(session, dm(0, SUB, [
+		dm(1, {'label': '_File', **SUB}, [
+			dm(2, {'label': 'veda'}),
+			dm(2, {'label': 'librarian'}),
+			dm(3, {'label': 'Save'}),
+		]),
+		dm(4, {'label': '_Help', **SUB}, [dm(5, {'label': 'About'})]),
+	]), window)
+	model = MenuModel(session, window)
+	model._update_menus()
+	assert [n['label'] for n in find(json_tree(model), '_File')['children']] == ['veda', 'Save']
+	assert find(json_tree(model), '_Help', 'About') is not None
+
+
+def test_root_is_not_refreshed(app):
+	# the jetbrains plugin takes seconds to refresh its whole menu bar
+	session, _ = app
+	assert 0 not in [int(c[4][0]) for c in session.calls_to('AboutToShow')]
+	assert 0 not in [int(c[4][0]) for c in session.calls_to('Event')]
+
+
 def test_same_named_items_each_activate_their_own_id():
 	session = FakeSession()
 	window = FakeWindow({})
