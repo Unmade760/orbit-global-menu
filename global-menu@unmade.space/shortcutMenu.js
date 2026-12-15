@@ -9,6 +9,7 @@ export class ShortcutMenu {
 		this._uuid = uuid;
 		this._onMenusChanged = onMenusChanged;
 		this._buttons = [];
+		this._activeCount = 0;
 		this._mapping = null;
 		this._foldName = null;
 		this._window = null;
@@ -28,8 +29,6 @@ export class ShortcutMenu {
 		const canActivate = () => version === this._mappingVersion;
 		const {folded, kept: menus} = partitionAppMenu(mapping?.menus ?? [], foldName,
 			menu => menu.label, menu => menu.items);
-		while (this._buttons.length > menus.length)
-			this._buttons.pop().destroy();
 		menus.forEach((menu, index) => {
 			let btn = this._buttons[index];
 			if (btn) {
@@ -40,8 +39,14 @@ export class ShortcutMenu {
 				this._buttons.push(btn);
 			}
 			// a large mapping costs too many actors to build on every focus change
+			btn.show();
 			btn.setItems(() => this._toSpecs(menu.items, canActivate));
 		});
+		// switching apps must not tear down the panel
+		// so park the extra buttons until a mapping needs them again
+		for (let index = menus.length; index < this._buttons.length; index++)
+			this._hideButton(this._buttons[index]);
+		this._activeCount = menus.length;
 		this._setAppMenu(folded ? () => this._toSpecs(folded.items, canActivate) : null);
 	}
 
@@ -50,7 +55,7 @@ export class ShortcutMenu {
 	}
 
 	hasMenus() {
-		return this._buttons.length > 0;
+		return this._activeCount > 0;
 	}
 
 	searchMenus(mapping, canActivate) {
@@ -64,11 +69,17 @@ export class ShortcutMenu {
 		this._buttons.forEach(btn => btn.menu.close());
 	}
 
+	_hideButton(btn) {
+		btn.menu.close();
+		btn.hide();
+	}
+
 	clear() {
 		this._mappingVersion++;
 		this._mapping = null;
 		this._foldName = null;
 		this._window = null;
+		this._activeCount = 0;
 		this._buttons.forEach(btn => btn.destroy());
 		this._buttons = [];
 		this._setAppMenu(null);

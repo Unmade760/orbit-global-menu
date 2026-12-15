@@ -16,12 +16,15 @@ export class MenuBarButton {
         this.params = params;
         this.items = null;
         this.destroyed = false;
+        this.visible = true;
         this.menu = {isOpen: false, close() {}};
         this.itemsMenu = {_getMenuItems: () => []};
         globalThis.gmTest.buttons.push(this);
     }
     setItems(items) { this.items = items; }
     setLabel(label) { this.label = label; }
+    show() { this.visible = true; }
+    hide() { this.visible = false; }
     destroy() { this.destroyed = true; }
 }
 `;

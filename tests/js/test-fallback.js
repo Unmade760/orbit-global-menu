@@ -264,6 +264,32 @@ test('generic fallback buttons wait for the delay and respect blank mappings', (
     }
 });
 
+test('an immediate fallback skips the delay', () => {
+    const t = reset();
+    const menu = new FallbackMenu('uuid');
+    try {
+        assert.ok(t.buttons.every(btn => !btn.visible));
+        menu.setNativeMenusPresent(false, true);
+        assert.ok(t.buttons.every(btn => btn.visible));
+        assert.equal(menu._showTimeoutId, 0, 'no timer for an immediate show');
+    } finally {
+        menu.destroy();
+    }
+});
+
+test('an empty daemon reply does not restart a fallback that is already shown', () => {
+    const t = reset();
+    const menu = new FallbackMenu('uuid');
+    try {
+        menu.setNativeMenusPresent(false);
+        assert.ok(spinUntil(() => t.buttons.every(btn => btn.visible)));
+        menu.setNativeMenusPresent(false);
+        assert.equal(menu._showTimeoutId, 0, 'no timer while the buttons are visible');
+    } finally {
+        menu.destroy();
+    }
+});
+
 test('items with a fixed shortcut carry an accel that has a label', () => {
     const t = reset();
     new FallbackMenu('uuid');

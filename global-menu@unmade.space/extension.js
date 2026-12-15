@@ -86,6 +86,7 @@ class MenuBar {
 		this._settings = settings;
 		this._shortcutMapping = null;
 		this._barMenusPresent = false;
+		this._nativeMenusPossible = false;
 		this._cache = new MenuTreeCache();
 		// drop trees whose request id is stale
 		this._request = null;
@@ -170,6 +171,10 @@ class MenuBar {
 		const nativeBar = hasBarMenus(items);
 		const mapping = nativeBar ? null : this._shortcutMapping;
 		const foldName = this._foldName();
+		// shortcut buttons go before the native run
+		// so drop native bar buttons before adding any
+		if (mapping)
+			this._native.clear();
 		this._shortcuts.setMapping(mapping, foldName, this._requestedFocus);
 		this._native.setItems(items, foldName);
 		this._syncMenuVisibility(nativeBar || (mapping?.menus?.length ?? 0) > 0);
@@ -328,6 +333,7 @@ class MenuBar {
 		if (this._settings.get_boolean('hide-app-name'))
 			this._appName.closeAllMenus();
 		const win = focusApp ? this._menuWindow(focusApp, focus) : null;
+		this._nativeMenusPossible = this._canExportMenus(win);
 		this._watchWindows(focus, win);
 		if (!win) {
 			this._fallback?.setBlank(false);
@@ -354,8 +360,10 @@ class MenuBar {
 		if (cached) {
 			this.setMenuTree(cached);
 		} else if (this._shortcutMapping) {
-			this._shortcuts.setMapping(this._shortcutMapping, this._foldName(), focus);
+			// the shortcut run goes before any native buttons
+			// so clear those before a new shortcut button is placed
 			this._native.clear();
+			this._shortcuts.setMapping(this._shortcutMapping, this._foldName(), focus);
 			this._syncMenuVisibility((this._shortcutMapping.menus?.length ?? 0) > 0);
 		} else {
 			this._showNothing();
@@ -415,7 +423,8 @@ class MenuBar {
 
 	_syncMenuVisibility(barMenusPresent) {
 		this._barMenusPresent = barMenusPresent;
-		this._fallback?.setNativeMenusPresent(barMenusPresent);
+		this._fallback?.setNativeMenusPresent(barMenusPresent,
+			!barMenusPresent && !this._nativeMenusPossible);
 		this._syncAppNameVisibility();
 	}
 
@@ -450,6 +459,12 @@ class MenuBar {
 			win = parent;
 		}
 		return win;
+	}
+
+	// only the daemon sends menubars and it finds them for wayland windows
+	// with no gtk properties too so any window may still get one
+	_canExportMenus(win) {
+		return !!win && this._proxy.nameOwner !== null;
 	}
 
 	_shortcutsEnabledForApp(mapping) {
