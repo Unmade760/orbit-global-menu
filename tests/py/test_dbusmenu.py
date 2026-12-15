@@ -402,8 +402,8 @@ def test_submenu_read_timeout_still_closes_the_submenu():
 	assert json_tree(model) == []
 
 
-# a native wayland window has no xid and qt does not register it, so the
-# menu bar is found through the process that owns the window
+# a native wayland window has no xid and qt does not register it
+# so the menu bar is found through the process that owns the window
 
 def install_process_menu(session, pid, layout, window, menubar_kids=('2',)):
 	bus = ('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus')
@@ -458,3 +458,14 @@ def test_no_pid_means_no_scan():
 	install_process_menu(session, 4242, LAYOUT, window)
 	MenuModel(session, window)._update_menus()
 	assert not session.calls_to('ListNames')
+
+
+def test_each_connection_is_asked_for_its_pid_once():
+	from fakes import no_registrar
+	session = FakeSession()
+	no_registrar(session)
+	install_process_menu(session, 4242, LAYOUT, None)
+	for _ in range(3):
+		MenuModel(session, FakeWindow({'_PID': '4242'}, xid=0))._update_menus()
+	asked = [str(c[4][0]) for c in session.calls_to('GetConnectionUnixProcessID')]
+	assert sorted(asked) == sorted([':1.5', DBUSMENU_BUS])

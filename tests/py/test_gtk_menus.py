@@ -825,7 +825,7 @@ def test_a_hung_exporter_gets_one_blocking_start_however_often_it_changes(error)
 
 
 # on wayland appmenu-gtk-module exports the menu bar but the window carries
-# no _GTK_* properties, so the menu bar is found through the owner process
+# no _GTK_* properties so the menu bar is found through the owner process
 
 APPMENU_BUS = ':1.88'
 APPMENU_ROOT = '/org/appmenu/gtk/window/menus/menubar'

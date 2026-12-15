@@ -53,8 +53,12 @@ def _child_order(child):
 	return (not child.isdigit(), int(child) if child.isdigit() else 0, child)
 
 
+# unique names are never reused and a connection keeps its pid
+# so only names new since the last scan are asked for theirs
+_connection_pids = {}
+
+
 def _connections_of_process(session, pid):
-	"""Unique bus names whose peer is process `pid`, in bus order."""
 	try:
 		pid = int(pid)
 	except (TypeError, ValueError):
@@ -69,16 +73,19 @@ def _connections_of_process(session, pid):
 	except dbus.exceptions.DBusException:
 		return []
 
-	found = []
-	for name in names:
-		if not name.startswith(':'):
+	known = _connection_pids.setdefault(session, {})
+	live = [name for name in names if name.startswith(':')]
+	for name in set(known) - set(live):
+		del known[name]
+	for name in live:
+		if name in known:
 			continue
 		try:
-			if int(bus.GetConnectionUnixProcessID(name, timeout=CLIENT_TIMEOUT)) == pid:
-				found.append(name)
+			known[name] = int(bus.GetConnectionUnixProcessID(name, timeout=CLIENT_TIMEOUT))
 		except dbus.exceptions.DBusException:
+			# a name that left between the two calls
 			continue
-	return found
+	return [name for name in live if known.get(name) == pid]
 
 
 def _numbered_children(session, name, path):
@@ -89,11 +96,9 @@ def _numbered_children(session, name, path):
 	return ['%s/%s' % (path, c) for c in sorted(children, key=_child_order)]
 
 
+# a native wayland window has no xid for the registrar and qt does not register it
+# so look for com.canonical.dbusmenu below /MenuBar on the connections of its process
 def find_dbusmenu_of_process(session, pid):
-	"""A native wayland window has no xid for the AppMenu registrar, and qt
-	does not register it there. Find the menu bar by owner process instead:
-	the bus connection of `pid` that exports com.canonical.dbusmenu below
-	/MenuBar. Returns (bus name, object path) or None."""
 	for name in _connections_of_process(session, pid):
 		for path in _numbered_children(session, name, QT_MENUBAR_PATH):
 			try:
@@ -132,11 +137,9 @@ def _gtk_menu_has_items(session, name, path):
 	return False
 
 
+# on wayland appmenu-gtk-module cannot tell the shell where its menu bar is
+# so take the first one of the process that has items as it also exports empty ones
 def find_gtk_menubar_of_process(session, pid):
-	"""appmenu-gtk-module exports a GtkMenuBar as org.gtk.Menus but on
-	wayland cannot tell the shell where. Find it by owner process: the first
-	menu bar below APPMENU_GTK_PATH that has items, since the module also
-	exports empty ones. Returns (bus name, object path) or None."""
 	for name in _connections_of_process(session, pid):
 		for path in _numbered_children(session, name, APPMENU_GTK_PATH):
 			if _gtk_menu_has_items(session, name, path):

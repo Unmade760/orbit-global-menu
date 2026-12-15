@@ -483,7 +483,7 @@ class MenuBar {
 		}
 
 		// a native wayland window has no xid so the daemon
-		// finds its qt menu bar through the owner process
+		// finds its menu bar through the owner process
 		const pid = win.get_pid();
 		if (pid > 0)
 			data.pid = String(pid);
