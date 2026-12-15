@@ -43,20 +43,21 @@ APPMENU_GTK_PATH = '/org/appmenu/gtk/window/menus/menubar'
 # the lookup asks every connection of a process and a window switch
 # waits on it so a connection gets a short time to answer
 DISCOVERY_TIMEOUT = 0.5
-# unique names are never reused so a connection that once failed to answer
-# is not asked again: qt keeps one that never answers introspection
-_silent_connections = set()
+# qt keeps a connection that never answers introspection
+# so one that timed out is skipped for a while but a busy app gets asked again later
+SILENT_RETRY_SECONDS = 60
+_silent_connections = {}
 
 
 def _introspect(session, name, path):
-	# no proxy introspection: dbus-python waits 25 seconds on a silent peer
+	# a proxy introspects itself with a 25 second timeout
 	obj = session.get_object(name, path, introspect=False)
 	iface = dbus.Interface(obj, 'org.freedesktop.DBus.Introspectable')
 	try:
 		xml = iface.Introspect(timeout=DISCOVERY_TIMEOUT)
 	except dbus.exceptions.DBusException as error:
 		if error.get_dbus_name() in HUNG_ERRORS:
-			_silent_connections.add(name)
+			_silent_connections[name] = time.monotonic()
 		raise
 	node = ET.fromstring(str(xml))
 	interfaces = {i.get('name') for i in node.findall('interface')}
@@ -92,7 +93,10 @@ def _connections_of_process(session, pid):
 	live = [name for name in names if name.startswith(':')]
 	for name in set(known) - set(live):
 		del known[name]
-	_silent_connections.intersection_update(live)
+	now = time.monotonic()
+	for name in list(_silent_connections):
+		if name not in live or now - _silent_connections[name] > SILENT_RETRY_SECONDS:
+			del _silent_connections[name]
 	for name in live:
 		if name in known:
 			continue

@@ -489,7 +489,7 @@ def test_silent_connection_is_asked_once():
 	for path in ('/MenuBar', '/org/appmenu/gtk/window/menus/menubar'):
 		session.on(silent, path, 'org.freedesktop.DBus.Introspectable', 'Introspect', no_reply)
 
-	menu_model._silent_connections.discard(silent)
+	menu_model._silent_connections.pop(silent, None)
 	try:
 		for _ in range(2):
 			model = MenuModel(session, window)
@@ -498,5 +498,9 @@ def test_silent_connection_is_asked_once():
 		asked = [c for c in session.calls_to('Introspect') if c[0] == silent]
 		assert len(asked) == 1
 		assert all(c[5].get('timeout') == menu_model.DISCOVERY_TIMEOUT for c in session.calls_to('Introspect'))
+		# a busy app is asked again once the wait is over
+		menu_model._silent_connections[silent] -= menu_model.SILENT_RETRY_SECONDS + 1
+		MenuModel(session, window)._update_menus()
+		assert len([c for c in session.calls_to('Introspect') if c[0] == silent]) > 1
 	finally:
-		menu_model._silent_connections.discard(silent)
+		menu_model._silent_connections.pop(silent, None)
