@@ -519,9 +519,10 @@ function makeApp(id) {
 
 /**
  * A MetaWindow double. `menubar` gives it the gtk_* properties a GTK app sets
- * on a window that exports a menubar; `xid` makes it an X11 window.
+ * on a window that exports a menubar; `xid` makes it an X11 window; `pid` is
+ * the owner process mutter reports, 0 when it does not know it.
  */
-function makeWindow(app, {title = 'Main', transientFor = null, attached = false, xid = null, menubar = false} = {}) {
+function makeWindow(app, {title = 'Main', transientFor = null, attached = false, xid = null, menubar = false, pid = 4242} = {}) {
     const win = Object.assign(new Emitter(), {
         app,
         get_monitor: () => 0,
@@ -532,6 +533,7 @@ function makeWindow(app, {title = 'Main', transientFor = null, attached = false,
         get_description: () => (xid ? `${xid} (${title})` : `W7 (${title})`),
         get_wm_class: () => app.get_id(),
         get_wm_class_instance: () => null,
+        get_pid: () => pid,
     });
     if (menubar) {
         win.gtk_unique_bus_name = `:1.${app.get_id().length}`;
@@ -1520,9 +1522,9 @@ test('a parent window of another app is not used', async () => {
     const portal = makeApp('org.example.Portal');
     await session(async (ext, daemon) => {
         await connected(daemon, main);
-        await focusAndReport(daemon, makeWindow(portal, {title: 'Open', transientFor: main}));
+        await focusAndReport(daemon, makeWindow(portal, {title: 'Open', transientFor: main, pid: 777}));
         const {request: _request, ...data} = daemon.lastWindowData();
-        assert.deepEqual(data, {xid: '0', appName: 'org.example.Portal'});
+        assert.deepEqual(data, {xid: '0', pid: '777', appName: 'org.example.Portal'});
     });
 });
 
@@ -1668,6 +1670,28 @@ test('an X11 window sends the id from the start of its description', async () =>
         await connected(daemon, main);
         await focusAndReport(daemon, makeWindow(app, {title: 'Notes 0x10', xid: '0x1e00003'}));
         assert.equal(daemon.lastWindowData().xid, String(0x1e00003));
+    });
+});
+
+// a native Wayland window has no xid so the daemon finds its menu by process
+
+test('a window is sent with the pid of its owner process', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    await session(async (ext, daemon) => {
+        await connected(daemon, main);
+        await focusAndReport(daemon, makeWindow(app, {title: 'Editor', pid: 31337}));
+        assert.equal(daemon.lastWindowData().pid, '31337');
+    });
+});
+
+test('a window whose process mutter does not know is sent without a pid', async () => {
+    reset();
+    const {app, main} = focusedMainWindow();
+    await session(async (ext, daemon) => {
+        await connected(daemon, main);
+        await focusAndReport(daemon, makeWindow(app, {title: 'Editor', pid: 0}));
+        assert.equal(daemon.lastWindowData().pid, undefined);
     });
 });
 

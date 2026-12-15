@@ -822,3 +822,67 @@ def test_a_hung_exporter_gets_one_blocking_start_however_often_it_changes(error)
 	assert started_groups(session) == [0, 1, 2, 3]
 	assert ended_groups(session) == [3]
 	assert find(json_tree(model), '_File', '_New')['enabled'] is True
+
+
+# on wayland appmenu-gtk-module exports the menu bar but the window carries
+# no _GTK_* properties so the menu bar is found through the owner process
+
+APPMENU_BUS = ':1.88'
+APPMENU_ROOT = '/org/appmenu/gtk/window/menus/menubar'
+
+
+def install_appmenu_gtk_app(session, pid, menus, actions):
+	props = {
+		'_GTK_UNIQUE_BUS_NAME': APPMENU_BUS,
+		'_GTK_APPLICATION_OBJECT_PATH': '/unused/app',
+		'_GTK_WINDOW_OBJECT_PATH': '/unused/win',
+		'_GTK_MENUBAR_OBJECT_PATH': APPMENU_ROOT + '/1',
+		'_GTK_APP_MENU_OBJECT_PATH': None,
+	}
+	install_gtk_app(session, menus, {}, props=props)
+	# the module also exports empty menu bars
+	session.on(APPMENU_BUS, APPMENU_ROOT + '/0', 'org.gtk.Menus', 'Start',
+		lambda groups: dbus.Array([], signature='(uuaa{sv})'))
+	session.on(APPMENU_BUS, APPMENU_ROOT + '/0', 'org.gtk.Menus', 'End', lambda groups: None)
+	session.on(APPMENU_BUS, APPMENU_ROOT + '/1', 'org.gtk.Actions', 'DescribeAll',
+		lambda: dbus.Dictionary({n[len('unity.'):]: d for n, d in actions.items()}, signature='s(bgav)'))
+	session.on(APPMENU_BUS, APPMENU_ROOT + '/1', 'org.gtk.Actions', 'Activate', lambda name, param, data: None)
+
+	bus = ('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus')
+	session.on(*bus, 'ListNames', lambda: dbus.Array([dbus.String(':1.5'), dbus.String(APPMENU_BUS)]))
+	session.on(*bus, 'GetConnectionUnixProcessID',
+		lambda name: dbus.UInt32(pid if name == APPMENU_BUS else 999))
+	session.on(APPMENU_BUS, APPMENU_ROOT, 'org.freedesktop.DBus.Introspectable', 'Introspect',
+		lambda: '<node><node name="1"/><node name="0"/></node>')
+
+
+APPMENU_MENUS = {
+	(0, 0): [gtk_item(section=(0, 1))],
+	(0, 1): [gtk_item(label='_File', action='unity.-File', submenu=(1, 0))],
+	(1, 0): [gtk_item(label='Save', action='unity.save'), gtk_item(label='Print', action='unity.print')],
+}
+
+
+def test_appmenu_gtk_menubar_found_by_process():
+	session = FakeSession()
+	install_appmenu_gtk_app(session, 4242, APPMENU_MENUS,
+		{'unity.save': gtk_describe(True), 'unity.print': gtk_describe(False)})
+	model = MenuModel(session, FakeWindow({'_PID': '4242'}, xid=0))
+	model._update_menus()
+
+	assert model.top_level_menus == ['_File']
+	file_menu = find(json_tree(model), '_File')
+	assert [(c['label'], c['enabled']) for c in file_menu['children']] == [('Save', True), ('Print', False)]
+
+	model.activate(file_menu['children'][0]['key'])
+	activated = session.calls_to('Activate')
+	assert activated[-1][:2] == (APPMENU_BUS, APPMENU_ROOT + '/1')
+	assert activated[-1][4][0] == 'save'
+
+
+def test_appmenu_gtk_menubar_of_another_process_is_ignored():
+	session = FakeSession()
+	install_appmenu_gtk_app(session, 4242, APPMENU_MENUS, {})
+	model = MenuModel(session, FakeWindow({'_PID': '7'}, xid=0))
+	model._update_menus()
+	assert model.top_level_menus == []

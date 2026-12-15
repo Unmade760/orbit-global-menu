@@ -78,7 +78,7 @@ class FakeSession:
 		self.gone = set()
 		self.receivers = []
 
-	def get_object(self, bus_name, path):
+	def get_object(self, bus_name, path, introspect=True):
 		return FakeObject(self, bus_name, path)
 
 	def name_has_owner(self, name):

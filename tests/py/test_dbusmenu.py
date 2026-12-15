@@ -400,3 +400,107 @@ def test_submenu_read_timeout_still_closes_the_submenu():
 	events = [(int(c[4][0]), str(c[4][1])) for c in session.calls_to('Event')]
 	assert events.index((1, 'opened')) < events.index((1, 'closed'))
 	assert json_tree(model) == []
+
+
+# a native wayland window has no xid and qt does not register it
+# so the menu bar is found through the process that owns the window
+
+def install_process_menu(session, pid, layout, window, menubar_kids=('2',)):
+	bus = ('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus')
+	session.on(*bus, 'ListNames', lambda: dbus.Array([dbus.String('org.x'), dbus.String(':1.5'), dbus.String(DBUSMENU_BUS)]))
+	session.on(*bus, 'GetConnectionUnixProcessID',
+		lambda name: dbus.UInt32(pid if name == DBUSMENU_BUS else 999))
+
+	intro = 'org.freedesktop.DBus.Introspectable'
+	nodes = ''.join('<node name="%s"/>' % k for k in menubar_kids)
+	session.on(DBUSMENU_BUS, '/MenuBar', intro, 'Introspect', lambda: '<node>%s</node>' % nodes)
+	for kid in menubar_kids:
+		session.on(DBUSMENU_BUS, '/MenuBar/' + kid, intro, 'Introspect',
+			lambda: '<node><interface name="com.canonical.dbusmenu"/></node>')
+		session.on(DBUSMENU_BUS, '/MenuBar/' + kid, 'com.canonical.dbusmenu', 'GetLayout',
+			lambda parent, depth, props: (dbus.UInt32(1), _layout(layout, parent)))
+	for member, handler in (('AboutToShow', lambda i: dbus.Boolean(False)), ('Event', lambda *a: None)):
+		session.on(DBUSMENU_BUS, '/MenuBar/' + menubar_kids[0], 'com.canonical.dbusmenu', member, handler)
+
+
+def _layout(layout, parent):
+	from fakes import _find, _to_dbus
+	return _to_dbus(_find(layout, int(parent)))
+
+
+def test_menu_found_by_process_without_xid():
+	from fakes import no_registrar
+	session = FakeSession()
+	window = FakeWindow({'_PID': '4242'}, xid=0)
+	no_registrar(session)
+	install_process_menu(session, 4242, LAYOUT, window)
+	model = MenuModel(session, window)
+	model._update_menus()
+	assert model.top_level_menus == ['_File', '_Help']
+
+
+def test_menu_bar_of_another_process_is_ignored():
+	from fakes import no_registrar
+	session = FakeSession()
+	window = FakeWindow({'_PID': '1'}, xid=0)
+	no_registrar(session)
+	install_process_menu(session, 4242, LAYOUT, window)
+	model = MenuModel(session, window)
+	model._update_menus()
+	assert model.top_level_menus == []
+
+
+def test_no_pid_means_no_scan():
+	from fakes import no_registrar
+	session = FakeSession()
+	window = FakeWindow({}, xid=0)
+	no_registrar(session)
+	install_process_menu(session, 4242, LAYOUT, window)
+	MenuModel(session, window)._update_menus()
+	assert not session.calls_to('ListNames')
+
+
+def test_each_connection_is_asked_for_its_pid_once():
+	from fakes import no_registrar
+	session = FakeSession()
+	no_registrar(session)
+	install_process_menu(session, 4242, LAYOUT, None)
+	for _ in range(3):
+		MenuModel(session, FakeWindow({'_PID': '4242'}, xid=0))._update_menus()
+	asked = [str(c[4][0]) for c in session.calls_to('GetConnectionUnixProcessID')]
+	assert sorted(asked) == sorted([':1.5', DBUSMENU_BUS])
+
+
+def test_silent_connection_is_asked_once():
+	# qt keeps a connection that never answers introspection
+	from fakes import no_registrar
+	from globalmenu.menu_model import menu_model
+	session = FakeSession()
+	window = FakeWindow({'_PID': '4242'}, xid=0)
+	no_registrar(session)
+	install_process_menu(session, 4242, LAYOUT, window)
+	silent = ':1.4'
+	bus = ('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus')
+	session.on(*bus, 'ListNames', lambda: dbus.Array([dbus.String(silent), dbus.String(DBUSMENU_BUS)]))
+	session.on(*bus, 'GetConnectionUnixProcessID', lambda name: dbus.UInt32(4242))
+
+	def no_reply():
+		raise dbus.exceptions.DBusException('no reply', name='org.freedesktop.DBus.Error.NoReply')
+	for path in ('/MenuBar', '/org/appmenu/gtk/window/menus/menubar'):
+		session.on(silent, path, 'org.freedesktop.DBus.Introspectable', 'Introspect', no_reply)
+
+	menu_model._silent_connections.pop(silent, None)
+	try:
+		for _ in range(2):
+			model = MenuModel(session, window)
+			model._update_menus()
+			assert model.top_level_menus == ['_File', '_Help']
+		asked = [c for c in session.calls_to('Introspect') if c[0] == silent]
+		assert len(asked) == 1
+		assert all(c[5].get('timeout') == menu_model.DISCOVERY_TIMEOUT for c in session.calls_to('Introspect'))
+		# a busy app is asked again once the wait is over
+		menu_model._silent_connections[silent] -= menu_model.SILENT_RETRY_SECONDS + 1
+		MenuModel(session, window)._update_menus()
+		assert len([c for c in session.calls_to('Introspect') if c[0] == silent]) > 1
+	finally:
+		menu_model._silent_connections.pop(silent, None)

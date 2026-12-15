@@ -482,6 +482,12 @@ class MenuBar {
 				data.xid = String(parseInt(xid[0]));
 		}
 
+		// a native wayland window has no xid so the daemon
+		// finds its menu bar through the owner process
+		const pid = win.get_pid();
+		if (pid > 0)
+			data.pid = String(pid);
+
 		const gtkProps = [
 			'gtk_unique_bus_name',
 			'gtk_application_id',
