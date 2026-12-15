@@ -40,10 +40,25 @@ QT_MENUBAR_PATH = '/MenuBar'
 APPMENU_GTK_PATH = '/org/appmenu/gtk/window/menus/menubar'
 
 
+# the lookup asks every connection of a process and a window switch
+# waits on it so a connection gets a short time to answer
+DISCOVERY_TIMEOUT = 0.5
+# unique names are never reused so a connection that once failed to answer
+# is not asked again: qt keeps one that never answers introspection
+_silent_connections = set()
+
+
 def _introspect(session, name, path):
-	obj = session.get_object(name, path)
+	# no proxy introspection: dbus-python waits 25 seconds on a silent peer
+	obj = session.get_object(name, path, introspect=False)
 	iface = dbus.Interface(obj, 'org.freedesktop.DBus.Introspectable')
-	node = ET.fromstring(str(iface.Introspect(timeout=CLIENT_TIMEOUT)))
+	try:
+		xml = iface.Introspect(timeout=DISCOVERY_TIMEOUT)
+	except dbus.exceptions.DBusException as error:
+		if error.get_dbus_name() in HUNG_ERRORS:
+			_silent_connections.add(name)
+		raise
+	node = ET.fromstring(str(xml))
 	interfaces = {i.get('name') for i in node.findall('interface')}
 	children = [n.get('name') for n in node.findall('node') if n.get('name')]
 	return interfaces, children
@@ -77,6 +92,7 @@ def _connections_of_process(session, pid):
 	live = [name for name in names if name.startswith(':')]
 	for name in set(known) - set(live):
 		del known[name]
+	_silent_connections.intersection_update(live)
 	for name in live:
 		if name in known:
 			continue
@@ -85,7 +101,7 @@ def _connections_of_process(session, pid):
 		except dbus.exceptions.DBusException:
 			# a name that left between the two calls
 			continue
-	return [name for name in live if known.get(name) == pid]
+	return [name for name in live if known.get(name) == pid and name not in _silent_connections]
 
 
 def _numbered_children(session, name, path):
@@ -111,9 +127,9 @@ def find_dbusmenu_of_process(session, pid):
 
 
 def _gtk_menu_has_items(session, name, path):
-	menus_iface = dbus.Interface(session.get_object(name, path), 'org.gtk.Menus')
+	menus_iface = dbus.Interface(session.get_object(name, path, introspect=False), 'org.gtk.Menus')
 	try:
-		results = menus_iface.Start(dbus.Array([0], signature='u'), timeout=CLIENT_TIMEOUT)
+		results = menus_iface.Start(dbus.Array([0], signature='u'), timeout=DISCOVERY_TIMEOUT)
 	except dbus.exceptions.DBusException:
 		return False
 	menus = {(int(g), int(m)): list(items) for g, m, items in results}

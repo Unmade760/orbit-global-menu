@@ -469,3 +469,34 @@ def test_each_connection_is_asked_for_its_pid_once():
 		MenuModel(session, FakeWindow({'_PID': '4242'}, xid=0))._update_menus()
 	asked = [str(c[4][0]) for c in session.calls_to('GetConnectionUnixProcessID')]
 	assert sorted(asked) == sorted([':1.5', DBUSMENU_BUS])
+
+
+def test_silent_connection_is_asked_once():
+	# qt keeps a connection that never answers introspection
+	from fakes import no_registrar
+	from globalmenu.menu_model import menu_model
+	session = FakeSession()
+	window = FakeWindow({'_PID': '4242'}, xid=0)
+	no_registrar(session)
+	install_process_menu(session, 4242, LAYOUT, window)
+	silent = ':1.4'
+	bus = ('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus')
+	session.on(*bus, 'ListNames', lambda: dbus.Array([dbus.String(silent), dbus.String(DBUSMENU_BUS)]))
+	session.on(*bus, 'GetConnectionUnixProcessID', lambda name: dbus.UInt32(4242))
+
+	def no_reply():
+		raise dbus.exceptions.DBusException('no reply', name='org.freedesktop.DBus.Error.NoReply')
+	for path in ('/MenuBar', '/org/appmenu/gtk/window/menus/menubar'):
+		session.on(silent, path, 'org.freedesktop.DBus.Introspectable', 'Introspect', no_reply)
+
+	menu_model._silent_connections.discard(silent)
+	try:
+		for _ in range(2):
+			model = MenuModel(session, window)
+			model._update_menus()
+			assert model.top_level_menus == ['_File', '_Help']
+		asked = [c for c in session.calls_to('Introspect') if c[0] == silent]
+		assert len(asked) == 1
+		assert all(c[5].get('timeout') == menu_model.DISCOVERY_TIMEOUT for c in session.calls_to('Introspect'))
+	finally:
+		menu_model._silent_connections.discard(silent)
