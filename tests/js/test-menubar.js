@@ -773,7 +773,7 @@ test('the fallback skips the wait when no daemon can send a menu', async () => {
     }, {daemonFirst: false});
 });
 
-test('the fallback skips the wait for a wayland window even with a daemon', async () => {
+test('the fallback keeps the wait for a wayland window while a daemon runs', async () => {
     reset();
     const app = makeApp('org.example.Viewer');
     const win = makeWindow(app);
@@ -782,7 +782,7 @@ test('the fallback skips the wait for a wayland window even with a daemon', asyn
     await session(async (_ext, daemon) => {
         await connected(daemon, win);
         assert.equal(t.events.filter(e => e.startsWith('fallback.present')).at(-1),
-            'fallback.present false immediate');
+            'fallback.present false');
     });
 });
 

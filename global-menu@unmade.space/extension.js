@@ -461,14 +461,10 @@ class MenuBar {
 		return win;
 	}
 
-	// a menubar can only come from the daemon
-	// through a gtk menubar or an x11 window's dbusmenu
+	// only the daemon sends menubars and it finds them for wayland windows
+	// with no gtk properties too so any window may still get one
 	_canExportMenus(win) {
-		if (!win)
-			return false;
-		if (win.get_client_type() !== Meta.WindowClientType.X11 && !win.gtk_menubar_object_path)
-			return false;
-		return this._proxy.nameOwner !== null;
+		return !!win && this._proxy.nameOwner !== null;
 	}
 
 	_shortcutsEnabledForApp(mapping) {
